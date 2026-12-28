@@ -382,3 +382,35 @@ Deno.test('Mux upload validates segment fields and keeps the old request shape w
   });
   assertEquals(state.calls.some((entry) => entry.includes('story_mux_segments')), false);
 });
+
+Deno.test('Mux upload single-asset retry returns assetId instead of consumed upload url when both exist', async () => {
+  const reservation = {
+    id: storyId, reader_id: readerId, bookshelf_id: bookshelfId,
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+    mux_upload_id: 'synthetic-single-upload', mux_asset_id: 'synthetic-single-asset', mux_status: 'processing',
+  };
+  const fetcher: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/auth/v1/user') return new Response(JSON.stringify({ id: readerId }));
+    if (url.pathname === '/rest/v1/rpc/prepare_mux_story_upload') return new Response(null, { status: 204 });
+    if (url.pathname === '/rest/v1/stories') return new Response(JSON.stringify([]));
+    if (url.pathname === '/rest/v1/story_uploads') return new Response(JSON.stringify([reservation]));
+    if (url.hostname === 'api.mux.com') {
+      return new Response(JSON.stringify({
+        data: {
+          id: 'synthetic-single-upload',
+          asset_id: 'synthetic-single-asset',
+          url: 'https://uploads.example.test/already-used',
+          status: 'asset_created',
+        },
+      }));
+    }
+    throw new Error('Unexpected synthetic request to ' + url.pathname);
+  };
+  const response = await createMuxUploadHandler(environment, fetcher)(uploadRequest());
+  assertEquals(response.status, 200);
+  assertEquals(await response.json(), {
+    uploadId: 'synthetic-single-upload',
+    assetId: 'synthetic-single-asset',
+  });
+});

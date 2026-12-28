@@ -1,6 +1,6 @@
 import { reportClientFailure } from '@/data/client-failure-reporting';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { CameraView, type CameraType } from 'expo-camera';
 import { File, Paths } from 'expo-file-system';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -74,7 +74,14 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
   const [showTips, setShowTips] = useState(false);
   const [portraitTipDismissed, setPortraitTipDismissed] = useState(false);
   const [isPortrait, setIsPortrait] = useState(true);
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const isLandscapeViewport = windowWidth > windowHeight;
+  const previewHeight = isLandscapeViewport
+    ? Math.min(220, Math.max(150, Math.floor(windowHeight * 0.48)))
+    : 340;
   const recordingRef = useRef(false);
+  const pausedRef = useRef(false);
+  const pauseBusyRef = useRef(false);
   const captureActiveRef = useRef(false);
   const operationRef = useRef(false);
   const stopIssuedRef = useRef(false);
@@ -352,8 +359,12 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
         const segmentLimits = recordingSegmentLimits(limit, completedDurationRef.current, savedBytes, segmentFreeBytes);
         if (!segmentLimits) {
           interruptedRef.current = true;
+          const remainingTimeSeconds = Math.max(0, Math.floor(limit - completedDurationRef.current / 1000));
           setStorageNote(!canCheckRecordingStorage(segmentFreeBytes) || !Number.isFinite(savedBytes)
-            ? STORAGE_CHECK_ERROR : 'Your phone is too full to keep recording.');
+            ? STORAGE_CHECK_ERROR
+            : remainingTimeSeconds < 1
+              ? 'This Story reached the 30-minute limit.'
+              : 'Your phone is too full to keep recording.');
           break;
         }
         const camera = cameraRef.current;
@@ -365,6 +376,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
         pausedDurationRef.current = 0;
         startedAtRef.current = nowMs();
         recordingRef.current = true;
+        pausedRef.current = false;
         setLastSegment(savedSegments + 1 === segmentLimit);
         setRecording(true);
         setPaused(false);
@@ -429,6 +441,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
           continue;
         }
         if (reason === 'pause-fallback') {
+          pausedRef.current = true;
           setPaused(true);
           await new Promise<void>((resolve) => { resumeWaiterRef.current = resolve; });
           resumeWaiterRef.current = null;
@@ -437,6 +450,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
             await discardCurrentDraft(draft.id);
             return;
           }
+          pausedRef.current = false;
           setPaused(false);
           if (resumeReason === 'finish' || resumeReason === 'interrupted') {
             interruptedRef.current ||= resumeReason === 'interrupted';
@@ -463,6 +477,8 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
       } else if (mountedRef.current) setMessage(draft ? TAKE_ERROR : 'We could not start the camera. Please try again.');
     } finally {
       recordingRef.current = false;
+      pausedRef.current = false;
+      pauseBusyRef.current = false;
       if (mountedRef.current) {
         setRecording(false);
         setPaused(false);
@@ -512,29 +528,36 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
   }
 
   async function pauseOrResume() {
+    if (pauseBusyRef.current) return;
     if (recordingRef.current) {
       if (pauseRecordingMode(toggleRecordingAsyncAvailable) === 'native' && cameraRef.current) {
+        pauseBusyRef.current = true;
         try {
           await cameraRef.current.toggleRecordingAsync();
-          if (paused) {
+          if (pausedRef.current) {
             pausedDurationRef.current += Date.now() - pausedAtRef.current;
             pausedAtRef.current = 0;
+            pausedRef.current = false;
             setPaused(false);
           } else {
             pausedAtRef.current = Date.now();
+            pausedRef.current = true;
             setPaused(true);
           }
         } catch (error) {
           reportClientFailure({ source: 'recording', phase: 'pause', error });
           setMessage('Pause is not available right now.');
+        } finally {
+          pauseBusyRef.current = false;
         }
       } else {
         requestStop('pause-fallback');
       }
       return;
     }
-    if (paused) {
+    if (pausedRef.current) {
       stopReasonRef.current = null;
+      pausedRef.current = false;
       setPaused(false);
       resumeWaiterRef.current?.();
     }
@@ -603,7 +626,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
           </View>
         )}
         {!!storageNote && <ThemedText style={styles.storageNote}>{storageNote}</ThemedText>}
-        <View style={styles.preview}>
+        <View style={[styles.preview, { height: previewHeight }]}>
           <View style={styles.cameraWrap} pointerEvents="none">
             <CameraView
               key={facing}

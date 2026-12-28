@@ -50,7 +50,17 @@ async function verifyMediaAsync(path: string, force = false): Promise<string | u
   if (!file?.exists) return;
   try {
     const before = fingerprint(file), cached = verifiedMedia.get(path);
-    if (!force && cached && cached.uri === before.uri && cached.size === before.size && cached.modifiedAt === before.modifiedAt && !failureFile(file).exists) return cached.digest;
+    if (!force && cached && cached.uri === before.uri && cached.size === before.size && cached.modifiedAt === before.modifiedAt && !failureFile(file).exists) {
+      const expected = expectedChecksums.get(path.replace(/\.mp4\.tmp$/, '.mp4'));
+      const checksum = checksumFile(file);
+      const staged = new File(`${checksum.uri}.tmp`);
+      const stagedValue = staged.exists ? staged.textSync() : undefined;
+      const stagedOk = stagedValue === undefined || !validSha256(stagedValue) || stagedValue === cached.digest;
+      if (checksum.exists && checksum.textSync() === cached.digest && stagedOk &&
+        (!expected || ![...expected].some(value => value !== cached.digest))) {
+        return cached.digest;
+      }
+    }
     if (before.size <= 0) throw new Error('Empty media');
     const actual = await hashMediaAsync(() => file.open(FileMode.ReadOnly), before.size);
     const after = fingerprint(file);
@@ -442,9 +452,13 @@ export const localStore = {
       // Retain the camera original until the manifest has committed this recovered draft.
       if (temporary.exists && temporary.size !== size) await temporary.move(new File(`${temporary.uri}.bad-${unique()}`));
       const stage = clip(`${take.importPath}.tmp`)!;
-      if (!stage.exists) await source.copy(stage);
+      if (!stage.exists) {
+        applyStoryBackupExclusion(this.pendingTakeUri(take));
+        await source.copy(stage);
+      }
       if (!stage.exists || stage.size !== size) throw new Error('Clip verification failed');
       await stage.move(destination);
+      applyStoryBackupExclusion();
     }
     if (!destination.exists || destination.size !== size) throw new Error('Clip verification failed');
     return take.importPath;
@@ -633,7 +647,7 @@ export const localStore = {
       for (const path of fileReferences(records)) {
         const media = clip(path);
         if (media?.exists) {
-          try { if (!await sealChecksum(path, true)) manifestNeedsCheck = true; }
+          try { if (!await sealChecksum(path, false)) manifestNeedsCheck = true; }
           catch { manifestNeedsCheck = true; } // Verification yields; readable old Stories stay available.
         }
       }

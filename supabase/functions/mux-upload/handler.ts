@@ -421,7 +421,10 @@ export function createMuxUploadHandler(
               mux_status: replacement.asset_id ? 'processing' : 'waiting',
             }),
           });
-          if (!saved.ok && saved.status !== 409) return reply(502, { error: 'Mux upload is unavailable' });
+          if (!saved.ok && saved.status !== 409) {
+            await cancelOrphanUpload(replacement.id);
+            return reply(502, { error: 'Mux upload is unavailable' });
+          }
           const rebound = saved.ok ? await readReservation(saved) : null;
           if (rebound?.mux_upload_id === replacement.id) {
             reservation = rebound;
@@ -455,7 +458,10 @@ export function createMuxUploadHandler(
             ...(upload.asset_id ? { mux_asset_id: upload.asset_id } : {}),
           }),
         });
-        if (!saved.ok && saved.status !== 409) return reply(502, { error: 'Mux upload is unavailable' });
+        if (!saved.ok && saved.status !== 409) {
+          await cancelOrphanUpload(upload.id);
+          return reply(502, { error: 'Mux upload is unavailable' });
+        }
         const claimed = saved.ok ? await readReservation(saved) : null;
         if (claimed) {
           if (claimed.mux_upload_id !== upload.id) return reply(502, { error: 'Mux upload is unavailable' });
@@ -486,16 +492,16 @@ export function createMuxUploadHandler(
         }
         reservation = saved;
       }
+      const assetId = upload.asset_id ?? reservation.mux_asset_id;
+      // Once Mux has an asset, bytes were received: never offer the upload URL again.
+      if (assetId) return reply(200, { uploadId: upload.id, assetId });
       if (typeof upload.url === 'string') {
         if (new URL(upload.url).protocol !== 'https:') return reply(502, { error: 'Mux upload is unavailable' });
         // This is an expiring upload URL, never a public playback URL. Playback
         // signing stays in the separate, authenticated token function.
         return reply(201, { uploadId: upload.id, url: upload.url });
       }
-      if (upload.url != null) return reply(502, { error: 'Mux upload is unavailable' });
-      const assetId = upload.asset_id ?? reservation.mux_asset_id;
-      if (!assetId) return reply(502, { error: 'Mux upload is unavailable' });
-      return reply(200, { uploadId: upload.id, assetId });
+      return reply(502, { error: 'Mux upload is unavailable' });
     } catch {
       return reply(502, { error: 'Mux upload is unavailable' });
     }

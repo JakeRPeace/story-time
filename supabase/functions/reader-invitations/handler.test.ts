@@ -286,7 +286,8 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
         return jsonResponse({
           id: invitationId,
           created_by: parentId,
-          email: options.invitationEmail ?? inviteeEmail,
+          email: options.invitationEmail !== undefined ? options.invitationEmail : inviteeEmail,
+          delivery_mode: options.invitationDeliveryMode ?? 'email',
           display_name: options.invitationDisplayName !== undefined ? options.invitationDisplayName : displayName,
           staged_send_count: stagedSendCount || null,
           ...snapshot,
@@ -1706,4 +1707,29 @@ Deno.test('Reader invitation email configuration failure returns 501 before serv
   assertEquals(result.status, 501);
   assertEquals(result.rpcCalls, []);
   assertEquals(result.resendCalls, []);
+});
+
+Deno.test('Reader invitation resend rejects share links cleanly with 409 instead of crashing', async () => {
+  const result = await runHandler({ action: 'resend', invitationId }, {
+    action: 'resend',
+    invitationDeliveryMode: 'link',
+    invitationEmail: null as unknown as string,
+  }, { authorization: 'Bearer synthetic-user-jwt' });
+  assertEquals(result.status, 409);
+  assertEquals(parsedBody(result), {
+    code: 'INVITATION_CANNOT_RESEND',
+    error: 'Share links cannot be resent. Create a new link instead.',
+  });
+  assertEquals(result.resendCalls, []);
+});
+
+Deno.test('Reader invitation decline returns INVITATION_UNAVAILABLE for malformed tokens', async () => {
+  const result = await runHandler({ action: 'decline', token: 'not-a-hex-token' },
+    { action: 'decline' }, { authorization: 'Bearer synthetic-user-jwt' });
+  assertEquals(result.status, 403);
+  assertEquals(parsedBody(result), {
+    code: 'INVITATION_UNAVAILABLE',
+    error: 'This invitation is no longer available.',
+  });
+  assertEquals(result.rpcCalls, []);
 });

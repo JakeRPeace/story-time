@@ -1,4 +1,5 @@
 import { reportClientFailure } from '@/data/client-failure-reporting';
+import { useAppActivityGuard } from '@/lib/app-activity-guard';
 import { router, useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -121,6 +122,8 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
   const expiryDays = draft && reader && draft.readerId === reader.id && !capabilities.canManage
     ? draftExpiryDays(draft, noticeNow)
     : undefined;
+
+  useAppActivityGuard('story-time', storyTimeActive);
 
   useEffect(() => {
     onStoryTimeChange?.(storyTimeActive);
@@ -380,7 +383,7 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
                   <View style={styles.modeSwitch} accessibilityRole="tablist">
                     <Pressable
                       testID="bookshelf-mode-adult"
-                      accessibilityRole="button"
+                      accessibilityRole="tab"
                       accessibilityState={{ selected: !storyTimeActive }}
                       onPress={() => setStoryTime(false)}
                       style={[styles.modeOption, !storyTimeActive && styles.modeOptionSelected]}>
@@ -390,7 +393,7 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
                     </Pressable>
                     <Pressable
                       testID="bookshelf-mode-story-time"
-                      accessibilityRole="button"
+                      accessibilityRole="tab"
                       accessibilityState={{ selected: storyTimeActive }}
                       onPress={() => setStoryTime(true)}
                       style={[styles.modeOption, storyTimeActive && styles.modeOptionSelected]}>

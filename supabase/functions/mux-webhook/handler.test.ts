@@ -220,3 +220,46 @@ Deno.test('Mux webhook rejects malformed segment passthrough values without a da
     assertEquals(calls.length, 0);
   }
 });
+
+Deno.test('Mux webhook accepts any matching v1 signature during secret rotation', async () => {
+  const now = 1_800_000_000_000;
+  const rawBody = JSON.stringify(readyEvent);
+  const ts = String(Math.floor(now / 1000));
+  const good = await signature(rawBody, environment.MUX_WEBHOOK_SIGNING_SECRET, ts);
+  const goodV1 = good.split('v1=')[1];
+  const rotatedHeader = `t=${ts},v1=${'0'.repeat(64)},v1=${goodV1}`;
+  let called = 0;
+  const handler = createMuxWebhookHandler(environment, async () => {
+    called += 1;
+    return jsonResponse([]);
+  }, () => now);
+  const response = await handler(new Request('https://edge.example.test/mux-webhook', {
+    method: 'POST', headers: { 'mux-signature': rotatedHeader, 'content-type': 'application/json' }, body: rawBody,
+  }));
+  assertEquals(response.status, 200);
+  assertEquals(called, 1);
+});
+
+Deno.test('Mux webhook marks video.upload.errored and video.upload.timed_out as errored', async () => {
+  for (const type of ['video.upload.errored', 'video.upload.timed_out'] as const) {
+    const { response, calls } = await deliver({
+      id: `evt_${type}`,
+      type,
+      data: {
+        id: 'synthetic-upload-id',
+        asset_id: 'synthetic-asset-id',
+        new_asset_settings: { passthrough: `${storyId}:1` },
+      },
+    });
+    assertEquals(response.status, 200);
+    assertEquals(calls.length, 1);
+    assertEquals(calls[0].url.pathname, '/rest/v1/rpc/fail_mux_story_upload');
+    assertEquals(calls[0].body, {
+      target_event_id: `evt_${type}`,
+      target_upload_id: 'synthetic-upload-id',
+      target_asset_id: 'synthetic-asset-id',
+      target_story_id: storyId,
+      target_segment_index: 1,
+    });
+  }
+});

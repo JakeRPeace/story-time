@@ -329,6 +329,7 @@ nativeMotionStubs.created = [];
       '@/auth/auth-redirect': { isAuthCallbackPath: () => false },
       '@/auth/story-viewer': { resolveStoryViewer() {} },
       '@/data': { hydrateLocalStories() {}, useLocalStories() {} },
+      '@/data/use-app-stories': { useAppStories() {} },
       '@/auth/web-invitation-capture': { getWebInvitationCaptureSnapshot: () => ({ sequence: 0 }), subscribeToWebInvitationCapture() {} },
       '@/auth/pending-invitation': { cleanupPendingInvitationAtAppStart: () => Promise.resolve() },
       '@/auth/pending-invitation-storage': { getPendingInvitationStorage: () => ({}) },

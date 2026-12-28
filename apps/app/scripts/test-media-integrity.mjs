@@ -134,4 +134,22 @@ for (const corruption of ['same-size','truncate','empty','checksum','missing-che
   assert.equal(disk.data.has(`document/${first}.sha256`),false);
   assert.ok(disk.data.has(`document/${extra}`));
 }
+{
+  // Repeated manifest reads/writes on an unchanged clip skip re-hashing media bytes,
+  // while deleting the sidecar or changing clip size still fails closed.
+  const {disk,store,core}=setup();
+  await core.persistManifest(store,[main]);
+  const readsBefore=disk.log.filter(e=>e.op==='read'&&e.path===`document/${first}`).length;
+  await store.readManifest();
+  await core.persistManifest(store,[main]);
+  await store.readManifest();
+  const readsAfter=disk.log.filter(e=>e.op==='read'&&e.path===`document/${first}`).length;
+  assert.equal(readsAfter,readsBefore,'unchanged clips reuse the verified fingerprint cache without re-hashing');
+  disk.data.delete(`document/${first}.sha256`);
+  assert.equal(store.resolveClipUri(first),undefined,'missing sidecar still invalidates cached trust');
+  const {disk:sizeDisk,store:sizeStore,core:sizeCore}=setup();
+  await sizeCore.persistManifest(sizeStore,[main]);
+  sizeDisk.data.set(`document/${first}`,'synthetic-one-resized');
+  assert.equal(sizeStore.resolveClipUri(first),undefined,'size change still invalidates cached trust');
+}
 console.log('Media integrity passed: oracle, bounded reads, migration, corruption, partial recovery, backup digests, pending promotion.');

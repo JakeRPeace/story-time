@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createTsTestLoader } from './ts-test-loader.mjs';
 
 let alertButtons;
-const loader = createTsTestLoader({ stubs: {
+const loader = createTsTestLoader({ dev: true, stubs: {
   'react-native': { Alert: { alert: (_title, _message, buttons) => { alertButtons = buttons; } }, Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View', StyleSheet: { create: (x) => x } },
 } });
 const dialog = loader.load('@/data/native-dialog-state');

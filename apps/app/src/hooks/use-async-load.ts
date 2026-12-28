@@ -43,6 +43,17 @@ export function useAsyncLoad<T>({
   const unmountedRef = useRef(false);
   const loadRef = useRef(load);
   const errorMessageRef = useRef(errorMessage);
+  const [activeToken, setActiveToken] = useState<{ key: string; enabled: boolean }>({ key, enabled });
+  const reenabled = enabled && (!activeToken.enabled || activeToken.key !== key);
+  if (activeToken.enabled !== enabled || activeToken.key !== key) {
+    setActiveToken({ key, enabled });
+    if (reenabled) {
+      setState((prev) => ({
+        lastData: prev.lastData?.key === key ? prev.lastData : null,
+        settled: { key, status: 'loading' },
+      }));
+    }
+  }
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -108,8 +119,8 @@ export function useAsyncLoad<T>({
     }
   }, [enabled, key]);
 
-  const settledForKey = state.settled?.key === key ? state.settled : null;
-  const hasDataForKey = enabled && state.lastData?.key === key;
+  const settledForKey = reenabled ? null : state.settled?.key === key ? state.settled : null;
+  const hasDataForKey = enabled && !reenabled && state.lastData?.key === key;
   const failed = enabled && settledForKey?.status === 'error';
 
   return {

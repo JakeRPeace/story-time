@@ -18,14 +18,6 @@ function isPayloadObject(value: unknown): value is EdgeFunctionErrorPayload {
 }
 
 async function parseResponseLike(candidate: ResponseLike): Promise<EdgeFunctionErrorPayload | undefined> {
-  if (typeof candidate.json === 'function') {
-    try {
-      const parsed = await candidate.json();
-      if (isPayloadObject(parsed)) return parsed;
-    } catch {
-      // Fall through to text() when json() fails or the body is already parsed differently.
-    }
-  }
   if (typeof candidate.text === 'function') {
     try {
       const raw = await candidate.text();
@@ -33,6 +25,15 @@ async function parseResponseLike(candidate: ResponseLike): Promise<EdgeFunctionE
         const parsed = JSON.parse(raw);
         if (isPayloadObject(parsed)) return parsed;
       }
+      return undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  if (typeof candidate.json === 'function') {
+    try {
+      const parsed = await candidate.json();
+      if (isPayloadObject(parsed)) return parsed;
     } catch {
       return undefined;
     }

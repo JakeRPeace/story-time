@@ -17,7 +17,7 @@ import { BookplateCard } from '@/components/ui/bookplate-card';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
 import { BookshelfMaxWidth, FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
-import { familyRepository, useAppStories } from '@/data';
+import { familyRepository, invalidateLibraryRemoteCache, useAppStories } from '@/data';
 import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
 import { clearChildPhoto, uploadChildPhoto } from '@/data/child-photo-storage';
 import { readerInvitationRepository, type ReaderInvitation } from '@/data/reader-invitation-repository';
@@ -44,12 +44,17 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const serverKey = [shelf?.id, shelf?.childName, shelf?.childAvatarKey, shelf?.childPhotoPath].join('|');
+  const serverKey = [shelf?.id, shelf?.childName, shelf?.childAvatarKey].join('|');
   const [trackedKey, setTrackedKey] = useState(serverKey);
   if (trackedKey !== serverKey) {
     setTrackedKey(serverKey);
     setName(shelf?.childName ?? '');
     setAvatarKey(shelf?.childAvatarKey);
+  }
+  const serverPhotoKey = [shelf?.id, shelf?.childPhotoPath].join('|');
+  const [trackedPhotoKey, setTrackedPhotoKey] = useState(serverPhotoKey);
+  if (trackedPhotoKey !== serverPhotoKey) {
+    setTrackedPhotoKey(serverPhotoKey);
     setPhotoPath(shelf?.childPhotoPath);
   }
 
@@ -163,6 +168,7 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
     setError('');
     try {
       await readerInvitationRepository.removeReader(shelf.id, reader.readerId);
+      invalidateLibraryRemoteCache();
       setReaders(await readerInvitationRepository.listForBookshelf(shelf.id));
       setMessage('Reader removed.');
     } catch (cause) {

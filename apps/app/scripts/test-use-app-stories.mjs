@@ -215,8 +215,14 @@ const beforeRestore = listCalls;
 libraryResult = await library.focus();
 await libraryResult.repository.restoreDeletedStory('story-a', { id: 'user-a', role: 'parent' });
 assert.equal(restoreDeletedWrites, 1);
+const hydratedWhileRefetching = library.run().result.hydrated;
+assert.equal(hydratedWhileRefetching, true, 'write-triggered reload keeps previous snapshot painted instead of unmounting');
 await library.focus();
 assert.ok(listCalls > beforeRestore, 'restoreDeleted clears the whole library remote cache');
+
+const beforeRetry = listCalls;
+await library.run().result.retryLoad();
+assert.ok(listCalls > beforeRetry, 'retryLoad invalidates cache and awaits the remote refetch before resolving');
 
 const beforeViewerChange = listCalls;
 currentViewerId = 'user-b';

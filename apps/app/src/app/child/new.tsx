@@ -12,7 +12,7 @@ import { ThemedView } from '@/components/themed-view';
 import { StoryReveal } from '@/components/ui/motion';
 import { PaperWash } from '@/components/ui/paper-wash';
 import { BookshelfMaxWidth, FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
-import { familyRepository } from '@/data';
+import { familyRepository, invalidateLibraryRemoteCache } from '@/data';
 import type { BookshelfSummary, StorySummary } from '@/data/story-repository';
 import { isValidFamilyName, normalizeFamilyName } from '@/domain/family-setup';
 import type { FamilyAvatarKey } from '@/domain/family-setup';
@@ -71,6 +71,7 @@ export default function NewChildScreen() {
         childName: cleanName,
         ...(avatarKey ? { avatarKey } : {}),
       });
+      invalidateLibraryRemoteCache();
       setCreatedBookshelf(created);
       void loadReuseOptions(created);
     } catch {
@@ -100,6 +101,7 @@ export default function NewChildScreen() {
           await familyRepository.shareStories(group.bookshelf.id, createdBookshelf.id, storyIds);
         }
       }
+      invalidateLibraryRemoteCache();
       router.replace('/');
     } catch {
       setError('We couldn’t add those Stories. They’re still safe on their original Bookshelves. Try again.');

@@ -234,6 +234,27 @@ function createHookHarness(hookFn) {
     await settle();
     assert.equal(harness.stateUpdates, updatesBeforeUnmount, 'unmounted hook ignores late responses');
   }
+
+  // Re-enabling with the same key reports loading immediately instead of stale settled state.
+  {
+    let attempt = 0;
+    const second = deferred();
+    const harness = createHookHarness((props) => useAsyncLoad(props));
+    currentReact = harness.react;
+    const load = () => (++attempt === 1 ? Promise.reject(new Error('first failed')) : second.promise);
+    harness.render({ enabled: true, key: 'same-key', load, errorMessage: 'Failed.' });
+    await settle();
+    assert.equal(harness.render({ enabled: true, key: 'same-key', load, errorMessage: 'Failed.' }).failed, true);
+    assert.equal(harness.render({ enabled: false, key: 'same-key', load, errorMessage: 'Failed.' }).loading, false);
+    const reenabled = harness.render({ enabled: true, key: 'same-key', load, errorMessage: 'Failed.' });
+    assert.equal(reenabled.loading, true, 're-enabling clears stale error and sets loading');
+    assert.equal(reenabled.failed, false);
+    second.resolve(['fresh-after-reenable']);
+    await settle();
+    const settled = harness.render({ enabled: true, key: 'same-key', load, errorMessage: 'Failed.' });
+    assert.equal(settled.loading, false);
+    assert.deepEqual(settled.data, ['fresh-after-reenable']);
+  }
 }
 
 // 2. Test optional-dev-login helper respects __DEV__/local-auth gate without loading

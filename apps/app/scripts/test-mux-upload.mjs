@@ -220,18 +220,25 @@ try {
   assert.equal(state.calls.at(-1).method, 'GET');
   assert.equal(state.created.size, 1);
 
-  // A later Mux GET supplies the asset id; no client write grant is needed.
+  // A later Mux GET supplies the asset id; once Mux has an asset, return assetId
+  // instead of re-sending an already-consumed upload URL.
   state.upload.asset_id = 'test-asset-id';
   state.calls.length = 0;
-  assert.equal((await liveHandler(request())).status, 201);
+  const assetReadyRetry = await liveHandler(request());
+  assert.equal(assetReadyRetry.status, 200);
+  assert.deepEqual(await assetReadyRetry.json(), { uploadId: 'test-upload-id', assetId: 'test-asset-id' });
   assert.equal(state.reservation.mux_asset_id, 'test-asset-id');
   assert.deepEqual(JSON.parse(state.calls.at(-1).options.body), { mux_asset_id: 'test-asset-id', mux_status: 'processing' });
   state.calls.length = 0;
-  assert.equal((await liveHandler(request())).status, 201);
+  const assetAlreadyBound = await liveHandler(request());
+  assert.equal(assetAlreadyBound.status, 200);
+  assert.deepEqual(await assetAlreadyBound.json(), { uploadId: 'test-upload-id', assetId: 'test-asset-id' });
   assert.equal(state.calls.length, 6, 'an unchanged asset id does not need another write');
 
   const withAsset = fixture({}, { asset_id: 'test-create-asset' });
-  assert.equal((await createMuxUploadHandler(environment, withAsset.fetcher)(request())).status, 201);
+  const withAssetResponse = await createMuxUploadHandler(environment, withAsset.fetcher)(request());
+  assert.equal(withAssetResponse.status, 200);
+  assert.deepEqual(await withAssetResponse.json(), { uploadId: 'test-upload-id', assetId: 'test-create-asset' });
   assert.equal(withAsset.reservation.mux_asset_id, 'test-create-asset', 'asset ids in create responses are persisted too');
   assert.deepEqual(JSON.parse(withAsset.calls.at(-1).options.body), {
     mux_upload_id: 'test-upload-id', mux_asset_id: 'test-create-asset', mux_status: 'processing',

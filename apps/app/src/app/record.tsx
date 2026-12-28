@@ -6,6 +6,7 @@ import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, ScrollView
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
+import { useAppActivityGuard } from '@/lib/app-activity-guard';
 import { confirmDiscard, confirmLeaveRecording, confirmRecordAgain } from '@/components/confirm';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
@@ -42,6 +43,7 @@ import {
   PENDING_TAKE_UNSAVED_MESSAGE,
   PROTECTION_CHECK_MESSAGE,
   useAppStories,
+  STORY_MEDIA_TOO_LONG_MESSAGE,
   type DraftStorySelection,
   type StoryUploadProgress,
 } from '@/data';
@@ -146,6 +148,8 @@ export default function RecordScreen() {
   const mountedRef = useRef(true);
   const recorderRef = useRef<CameraRecorderHandle>(null);
   const promptOpenRef = useRef(false);
+  const titleSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingTitleSaveRef = useRef<{ draftId: string; readerId: string; value: string } | null>(null);
   const routeStoryType = storyTypeParam === 'book-reading' || storyTypeParam === 'personal' ? storyTypeParam : undefined;
   const hasTake = !!draft?.media;
   // Deep-link type wins over a conflicting saved selection until a take exists.
@@ -183,13 +187,44 @@ export default function RecordScreen() {
     });
   }, [reader, draft, hasTake, routeStoryType]);
 
+  const flushPendingTitleSave = () => {
+    if (titleSaveTimerRef.current) {
+      clearTimeout(titleSaveTimerRef.current);
+      titleSaveTimerRef.current = null;
+    }
+    const next = pendingTitleSaveRef.current;
+    if (!next) return;
+    pendingTitleSaveRef.current = null;
+    return saveDraftTitle(next.draftId, next.readerId, next.value).catch((error) => {
+      reportClientFailure({ source: 'recording', phase: 'saveDraftTitle', error });
+      if (mountedRef.current) setError(true);
+    });
+  };
+
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; };
+    return () => {
+      mountedRef.current = false;
+      if (titleSaveTimerRef.current) {
+        clearTimeout(titleSaveTimerRef.current);
+        titleSaveTimerRef.current = null;
+      }
+      const next = pendingTitleSaveRef.current;
+      pendingTitleSaveRef.current = null;
+      if (next) {
+        void saveDraftTitle(next.draftId, next.readerId, next.value).catch((error) => {
+          reportClientFailure({ source: 'recording', phase: 'saveDraftTitle', error });
+        });
+      }
+    };
   }, []);
 
+  useAppActivityGuard('recording', captureActive);
+  useAppActivityGuard('uploading', submitting);
+
   // SDK 58: beforeRemove is gone; usePreventRemove covers gesture, header, and Android back.
-  usePreventRemove(captureActive && !allowRemoval, ({ repeat }) => {
+  usePreventRemove((captureActive || submitting) && !allowRemoval, ({ repeat }) => {
+    if (submitting && !captureActive) return;
     if (promptOpenRef.current) return;
     promptOpenRef.current = true;
     void (async () => {
@@ -220,8 +255,7 @@ export default function RecordScreen() {
       if (!(caught instanceof NeedsCheckError)) reportClientFailure({ source: 'recording', phase: caught && typeof caught === 'object' && 'phase' in caught && typeof caught.phase === 'string' ? caught.phase : 'saveOrUpload', error: caught });
       if (mountedRef.current) {
         setError(!(caught instanceof NeedsCheckError));
-        // Mirrors STORY_MEDIA_TOO_LONG_MESSAGE from data/story-media (camera upload over the hosted limits).
-        setTooLong(caught instanceof Error && caught.message === 'This Story is too long to add right now.');
+        setTooLong(caught instanceof Error && caught.message === STORY_MEDIA_TOO_LONG_MESSAGE);
       }
     } finally {
       pending.current = false;
@@ -239,10 +273,11 @@ export default function RecordScreen() {
           setDraftTitle({ draftId: draft.id, value });
           setError(false);
           if (reader) {
-            void saveDraftTitle(draft.id, reader.id, value).catch((error) => {
-              reportClientFailure({ source: 'recording', phase: 'saveDraftTitle', error });
-              if (mountedRef.current) setError(true);
-            });
+            pendingTitleSaveRef.current = { draftId: draft.id, readerId: reader.id, value };
+            if (titleSaveTimerRef.current) clearTimeout(titleSaveTimerRef.current);
+            titleSaveTimerRef.current = setTimeout(() => {
+              void flushPendingTitleSave();
+            }, 400);
           }
         }}
         note={note}
@@ -339,6 +374,7 @@ export default function RecordScreen() {
           setSubmitting(true);
           setUploadProgress({ stage: 'preparing' });
           try {
+            await flushPendingTitleSave();
             const published = await submitDraft(draft.id, reader?.id, {
               note: note.trim() || undefined,
               title: title.trim() || undefined,
@@ -477,7 +513,23 @@ export default function RecordScreen() {
                 </>
               )}
               {(readerPendingTake || pendingTakeWriteFailed) && !cameraBusy ? (
-                <ThemedText>Your recording is waiting on the Bookshelf.</ThemedText>
+                <>
+                  <ThemedText>Your recording is waiting on the Bookshelf.</ThemedText>
+                  {readerPendingTake && !pendingTakeWriteFailed && (
+                    <>
+                      <PlayerButton label="Try saving again" testID="retry-pending-take" disabled={busy || needsCheck} onPress={() => void act(async () => {
+                        await retryPendingTake(selectedBookshelf.id);
+                        hapticSuccess();
+                      })} />
+                      <PlayerButton label="Discard" testID="discard-pending-take" variant="destructive" disabled={busy || needsCheck} onPress={() => void act(async () => {
+                        if (await confirmDiscard()) {
+                          await discardPendingTake();
+                          hapticLightImpact();
+                        }
+                      })} />
+                    </>
+                  )}
+                </>
               ) : draft?.media && !newTake && !cameraBusy ? (
                 review
               ) : showStorySelection ? (

@@ -140,6 +140,7 @@ const {
       '@/auth/auth-redirect': { isAuthCallbackPath },
       '@/auth/story-viewer': { resolveStoryViewer() {} },
       '@/data': { hydrateLocalStories() {}, useLocalStories() {} },
+      '@/data/use-app-stories': { useAppStories() {} },
       '@/data/client-failure-reporting': { reportClientFailure() {}, installGlobalClientFailureReporting() {} },
       '@/auth/web-invitation-capture': { getWebInvitationCaptureSnapshot: () => ({ sequence: 0 }), subscribeToWebInvitationCapture() {} },
       '@/auth/pending-invitation': {
@@ -377,6 +378,8 @@ const {
       '@/auth/pending-invitation-storage': { getPendingInvitationStorage: () => storage },
       '@/auth/auth-redirect': {},
       '@/data/supabase-client': { getSupabaseClient: async () => client },
+      '@/data/child-photo-storage': { clearChildPhotoUrlCache() {} },
+      '@/data/use-app-stories': { invalidateLibraryRemoteCache() {} },
       '@/data/client-failure-reporting': { reportClientFailure() {}, withFailurePhase: (_phase, error) => error },
     },
   });

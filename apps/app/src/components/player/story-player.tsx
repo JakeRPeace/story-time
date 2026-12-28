@@ -30,6 +30,7 @@ import { MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion'
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { reportClientFailure } from '@/data/client-failure-reporting';
 import { type StorySummary } from '@/data/story-repository';
+import { useAppActivityGuard } from '@/lib/app-activity-guard';
 import { hapticLightImpact } from '@/lib/haptics';
 
 /**
@@ -59,6 +60,8 @@ export function StoryPlayer({ story, nextStory, bookshelfId, storyTime = false, 
 
 function StoryPlayerStage({ story, nextStory, bookshelfId, storyTime = false, isReloading = false, onRetryLoad }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string; storyTime?: boolean; isReloading?: boolean; onRetryLoad?: () => void }) {
   const [phase, setPhase] = useState<Phase>('ready');
+  useAppActivityGuard('playback', phase === 'playing');
+  useAppActivityGuard('story-time', Boolean(storyTime));
   const playSpring = usePressSpring({ scaleTo: 0.96, translateY: 1 });
   const { playbackSource: initialSource, playbackExpiresAt, refreshPlayback } = story;
   const signingSession = useMemo(() => createSignedPlaybackSession({ playbackSource: initialSource, playbackExpiresAt, refreshPlayback }), [initialSource, playbackExpiresAt, refreshPlayback]);

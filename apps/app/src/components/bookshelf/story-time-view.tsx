@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ReaderAvatar, StoryCover } from '@/components/bookshelf/story-card';
 import { ThemedText } from '@/components/themed-text';
-import { MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
+import { MotionView, StoryReveal, usePressSpring, useReducedMotion } from '@/components/ui/motion';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import type { StorySummary } from '@/data/story-repository';
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
@@ -124,6 +124,7 @@ function StoryTimeCard({
 }
 
 function HoldToExitButton({ onExit }: { onExit: () => void }) {
+  const reducedMotion = useReducedMotion();
   const [holding, setHolding] = useState(false);
   const [progress, setProgress] = useState(0);
   const [showHint, setShowHint] = useState(false);
@@ -165,10 +166,12 @@ function HoldToExitButton({ onExit }: { onExit: () => void }) {
     startedAtRef.current = Date.now();
     hapticLightImpact();
 
-    progressTimerRef.current = setInterval(() => {
-      const elapsed = Date.now() - startedAtRef.current;
-      setProgress(Math.min(1, Math.max(0, elapsed / HOLD_EXIT_MS)));
-    }, HOLD_TICK_MS);
+    if (!reducedMotion) {
+      progressTimerRef.current = setInterval(() => {
+        const elapsed = Date.now() - startedAtRef.current;
+        setProgress(Math.min(1, Math.max(0, elapsed / HOLD_EXIT_MS)));
+      }, HOLD_TICK_MS);
+    }
 
     holdTimerRef.current = setTimeout(() => {
       clearHoldTimers();
@@ -200,18 +203,45 @@ function HoldToExitButton({ onExit }: { onExit: () => void }) {
       ? 'Hold for 2 seconds to exit Story Time'
       : 'Hold 2s to exit Story Time';
 
+  const exitImmediately = () => {
+    clearHoldTimers();
+    holdingRef.current = false;
+    setHolding(false);
+    setProgress(0);
+    hapticSuccess();
+    onExit();
+  };
+
+  const webKeyProps = {
+    onKeyDown: (event: { key?: string; preventDefault?: () => void }) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault?.();
+        exitImmediately();
+      }
+    },
+  };
+
   return (
     <Pressable
       testID="story-time-exit-hold"
       accessibilityRole="button"
       accessibilityLabel="Exit Story Time"
       accessibilityHint="Press and hold for 2 seconds to return to Adult View"
+      accessibilityActions={[{ name: 'activate', label: 'Exit Story Time' }]}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === 'activate') exitImmediately();
+      }}
+      pressRetentionOffset={24}
       onPressIn={startHold}
       onPressOut={cancelHold}
+      {...(webKeyProps as object)}
       style={styles.lockPill}>
       <View
         pointerEvents="none"
-        style={[styles.lockProgress, { width: `${Math.round(progress * 100)}%` }]}
+        style={[
+          styles.lockProgress,
+          { width: holding && reducedMotion ? '100%' : `${Math.round(progress * 100)}%` },
+        ]}
       />
       <View style={styles.lockContent} pointerEvents="none">
         <View style={styles.padlock} accessible={false}>

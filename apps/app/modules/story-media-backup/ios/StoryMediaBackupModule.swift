@@ -19,18 +19,20 @@ public class StoryMediaBackupModule: Module {
     Function("applySource") { (uri: String) throws -> [String: Any] in
       guard let source = URL(string: uri), source.isFileURL else { throw NSError(domain: "StoryMediaBackup", code: 2) }
       let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-      let camera = cache.appendingPathComponent("Camera", isDirectory: true).standardizedFileURL
+      let camera = cache.appendingPathComponent("Camera", isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
       let candidate = source.standardizedFileURL
-      guard candidate.path.hasPrefix(camera.path + "/"),
-            candidate.lastPathComponent.range(of: "^[a-zA-Z0-9._-]+\\.(mp4|mov)$", options: .regularExpression) != nil else {
+      let resolvedCandidate = candidate.resolvingSymlinksInPath().standardizedFileURL
+      let expectedResolved = candidate.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(candidate.lastPathComponent).standardizedFileURL
+      guard resolvedCandidate.path.hasPrefix(camera.path + "/"),
+            resolvedCandidate.lastPathComponent.range(of: "^[a-zA-Z0-9._-]+\\.(mp4|mov)$", options: .regularExpression) != nil else {
         throw NSError(domain: "StoryMediaBackup", code: 3)
       }
-      let values = try candidate.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+      let values = try resolvedCandidate.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
       guard values.isRegularFile == true, values.isSymbolicLink != true,
-            candidate.resolvingSymlinksInPath().standardizedFileURL == candidate else {
+            resolvedCandidate == expectedResolved else {
         throw NSError(domain: "StoryMediaBackup", code: 4)
       }
-      var url = candidate
+      var url = resolvedCandidate
       var resourceValues = URLResourceValues()
       resourceValues.isExcludedFromBackup = true
       try url.setResourceValues(resourceValues)
@@ -67,7 +69,8 @@ public class StoryMediaBackupModule: Module {
                                                appropriateFor: nil, create: false)
     let root = documents.appendingPathComponent("stories", isDirectory: true)
     guard FileManager.default.fileExists(atPath: root.path) else { return [] }
-    guard root.resolvingSymlinksInPath().standardizedFileURL == documents.resolvingSymlinksInPath().appendingPathComponent("stories", isDirectory: true).standardizedFileURL else {
+    let resolvedRoot = root.resolvingSymlinksInPath().standardizedFileURL
+    guard resolvedRoot == documents.resolvingSymlinksInPath().appendingPathComponent("stories", isDirectory: true).standardizedFileURL else {
       throw NSError(domain: "StoryMediaBackup", code: 1)
     }
     return try FileManager.default.contentsOfDirectory(at: root,
@@ -75,7 +78,7 @@ public class StoryMediaBackupModule: Module {
         guard url.lastPathComponent.hasPrefix("story-removals.json") else { return false }
         let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         return values.isRegularFile == true && values.isSymbolicLink != true &&
-          url.resolvingSymlinksInPath().standardizedFileURL == url.standardizedFileURL
+          url.resolvingSymlinksInPath().standardizedFileURL == resolvedRoot.appendingPathComponent(url.lastPathComponent).standardizedFileURL
       }
   }
 

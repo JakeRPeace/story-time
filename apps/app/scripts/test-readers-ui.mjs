@@ -180,14 +180,14 @@ const {
       const routeModule = loadTsModule('@/app/bookshelf/[id]/readers', {
         stubs: {
           react: routeReact,
-          'expo-router': { Stack: { Screen: 'Screen' }, router: {}, useLocalSearchParams: () => ({ id: 'shelf-a' }) },
+          'expo-router': { Stack: { Screen: 'Screen' }, router: {}, useFocusEffect() {}, useLocalSearchParams: () => ({ id: 'shelf-a' }) },
           '@/auth/auth-provider': { useAuth: () => ({ provider: 'supabase', status: 'signed-in', session: {} }) },
           '@/auth/story-viewer': { resolveStoryViewer: () => ({ id: 'parent-a', role: 'parent' }) },
           '@/components/readers/readers-helpers': { isReadersFeatureEnabled, isReaderListLoading },
           '@/components/readers/readers-screen': { ReadersScreen: 'ReadersScreen' },
           '@/components/readers/readers-ui': { ReadersUnavailableScreen: 'ReadersUnavailableScreen' },
           '@/data/invite-prefill': { setInvitePrefill() {} },
-          '@/data': { storyRepository: { getBookshelf() { shelfCalls++; return Promise.resolve({}); } } },
+          '@/data': { invalidateLibraryRemoteCache() {}, storyRepository: { getBookshelf() { shelfCalls++; return Promise.resolve({}); } } },
           '@/data/reader-invitation-repository': { readerInvitationRepository: { available: true, async listForBookshelf() {
             listCalls++;
             if (failNextListCall) { failNextListCall = false; throw new Error('synthetic list failure'); }
@@ -403,6 +403,8 @@ const {
         },
         '@/auth/auth-context': { AuthContext: { Provider: 'Provider' } },
         '@/data/invite-prefill': { clearInvitePrefills() {} },
+        '@/data/child-photo-storage': { clearChildPhotoUrlCache() {} },
+        '@/data/use-app-stories': { invalidateLibraryRemoteCache() {} },
         '@/auth/pending-invitation': { clearPendingInvitationOnSignOut: async () => {} },
         '@/auth/pending-invitation-storage': { getPendingInvitationStorage: () => ({}) },
         '@/auth/auth-redirect': {

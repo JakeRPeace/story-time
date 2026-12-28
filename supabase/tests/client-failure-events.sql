@@ -128,6 +128,32 @@ BEGIN
     RAISE EXCEPTION 'purged event must be gone';
   END IF;
 
+  -- Sensitive tokens (JWT, 64-hex capability token, phone) are redacted.
+  SET LOCAL ROLE anon;
+  SELECT public.report_client_failure(
+    'invite',
+    'accept',
+    '403',
+    403,
+    'bad jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig tok ' || repeat('ab', 32) || ' call 555-0199-1234',
+    'ios',
+    '1.0.0',
+    '33333333-3333-4333-8333-333333333333'
+  ) INTO event_id;
+  RESET ROLE;
+
+  IF EXISTS (
+    SELECT 1 FROM public.client_failure_events
+    WHERE id = event_id
+      AND (
+        message LIKE '%eyJ%'
+        OR message LIKE '%' || repeat('ab', 32) || '%'
+        OR message LIKE '%555-0199%'
+      )
+  ) THEN
+    RAISE EXCEPTION 'report_client_failure must redact JWTs, 64-hex tokens, and phone numbers';
+  END IF;
+
   RAISE NOTICE 'client failure events: PASS';
 END $$;
 

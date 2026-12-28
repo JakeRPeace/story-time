@@ -26,7 +26,8 @@ import { resolveStoryViewer } from '@/auth/story-viewer';
 import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import { APP_NAME } from '@/constants/brand';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
-import { hydrateLocalStories, useLocalStories } from '@/data';
+import { hydrateLocalStories } from '@/data';
+import { useAppStories } from '@/data/use-app-stories';
 import { installGlobalClientFailureReporting, reportClientFailure } from '@/data/client-failure-reporting';
 import { getWebInvitationCaptureSnapshot, subscribeToWebInvitationCapture } from '@/auth/web-invitation-capture';
 
@@ -81,10 +82,10 @@ function PlayerHeaderBack({ storyIdParam, bookshelfIdParam, getPreviousRoute, na
     isFocused(): boolean;
   };
 }) {
-  const { repository } = useLocalStories();
+  const storyId = Array.isArray(storyIdParam) ? storyIdParam.find((item) => typeof item === 'string') : storyIdParam;
+  const { repository } = useAppStories(typeof storyId === 'string' ? storyId : undefined);
   const { session } = useAuth();
   const viewer = resolveStoryViewer(session);
-  const storyId = Array.isArray(storyIdParam) ? storyIdParam.find((item) => typeof item === 'string') : storyIdParam;
   const resolveBackAction = useCallback(() => resolvePlayerBack(getPreviousRoute(), bookshelfIdParam, () => {
     if (!viewer || typeof storyId !== 'string') return undefined;
     return repository.listBookshelves(viewer).find((item) => repository.getStory(storyId, viewer, item.id))?.id;

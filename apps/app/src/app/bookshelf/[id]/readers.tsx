@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
@@ -9,7 +9,7 @@ import { ReadersScreen } from '@/components/readers/readers-screen';
 import { ReadersUnavailableScreen } from '@/components/readers/readers-ui';
 import { isReaderListLoading, isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import type { ReadersAccess } from '@/components/readers/readers-ui';
-import { storyRepository } from '@/data';
+import { invalidateLibraryRemoteCache, storyRepository } from '@/data';
 import { readerInvitationRepository, type ReaderInvitation } from '@/data/reader-invitation-repository';
 import { useAsyncLoad } from '@/hooks/use-async-load';
 import { shareBookshelfInviteLink } from '@/lib/share-bookshelf-invite-link';
@@ -29,6 +29,17 @@ export default function ReadersRoute() {
     errorMessage: 'Check your connection, then try again. No access was changed.',
   });
   const readers = readersLoad.data ?? [];
+  const hasFocusedRef = useRef(false);
+  const reloadReaders = readersLoad.reload;
+  useFocusEffect(useCallback(() => {
+    if (!hasFocusedRef.current) {
+      hasFocusedRef.current = true;
+      return;
+    }
+    if (access === 'parent' && available && bookshelfId) {
+      void reloadReaders();
+    }
+  }, [access, available, bookshelfId, reloadReaders]));
   const [actionBusy, setActionBusy] = useState(false);
   const [sharingLink, setSharingLink] = useState(false);
   const [actionErrorState, setActionErrorState] = useState<{ bookshelfId: string; message: string }>();
@@ -178,7 +189,10 @@ export default function ReadersRoute() {
           setInvitePrefill({ bookshelfId, email: invitation.email, displayName: invitation.displayName });
           router.push({ pathname: '/bookshelf/[id]/readers/invite', params: { id: bookshelfId } });
         }}
-        onRemove={(invitation) => invitation.readerId && void runAction(() => readerInvitationRepository.removeReader(bookshelfId, invitation.readerId!))}
+        onRemove={(invitation) => invitation.readerId && void runAction(async () => {
+          await readerInvitationRepository.removeReader(bookshelfId, invitation.readerId!);
+          invalidateLibraryRemoteCache();
+        })}
         onViewStories={(invitation) => invitation.readerId && router.push({
           pathname: '/bookshelf/[id]',
           params: { id: bookshelfId, readerId: invitation.readerId },

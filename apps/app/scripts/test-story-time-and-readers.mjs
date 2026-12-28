@@ -198,20 +198,21 @@ const resolve = (node) => {
   assert.equal(errorRendered.some((n) => n.props?.testID === 'view-owner-stories'), false, 'list errors hide owner card');
 }
 
-// 4. StoryTimeView links with storyTime: '1' and exposes hold-to-exit lock control.
+// 4. StoryTimeView links with storyTime: '1' and exposes hold-to-exit lock control with assistive-tech exit.
 {
   const { StoryTimeView } = loadTsModule('@/components/bookshelf/story-time-view', {
     stubs: {
       '@/components/bookshelf/story-card': { StoryCover: 'StoryCover', ReaderAvatar: 'ReaderAvatar' },
-      '@/components/ui/motion': { MotionView: 'MotionView', StoryReveal: 'StoryReveal', usePressSpring: () => ({ onPressIn() {}, onPressOut() {}, animatedStyle: undefined }) },
+      '@/components/ui/motion': { MotionView: 'MotionView', StoryReveal: 'StoryReveal', useReducedMotion: () => false, usePressSpring: () => ({ onPressIn() {}, onPressOut() {}, animatedStyle: undefined }) },
     },
   });
+  let exited = 0;
   const nodes = walk(resolve(StoryTimeView({
     bookshelfId: 'shelf-clover',
     childName: 'Clover',
     stories: [{ id: 'story-1', readerId: 'reader-1', type: 'book-reading', title: 'Peter Rabbit', readerName: 'Grandma Mae', readerNameMissing: false, createdAt: '2026-12-20T12:00:00Z' }],
     newStoryIds: { 'story-1': true },
-    onExit() {},
+    onExit() { exited += 1; },
   })));
   assert.ok(nodes.some((n) => n.props?.children === 'Clover’s Story Time'));
   assert.ok(nodes.some((n) => n.props?.children === 'Tap a Story to watch & listen'));
@@ -220,7 +221,11 @@ const resolve = (node) => {
     pathname: '/story/[id]',
     params: { id: 'story-1', bookshelfId: 'shelf-clover', storyTime: '1' },
   });
-  assert.ok(nodes.some((n) => n.props?.testID === 'story-time-exit-hold' && n.props?.accessibilityRole === 'button'));
+  const exitControl = nodes.find((n) => n.props?.testID === 'story-time-exit-hold' && n.props?.accessibilityRole === 'button');
+  assert.ok(exitControl);
+  assert.ok(exitControl.props.accessibilityActions?.some((action) => action.name === 'activate'));
+  exitControl.props.onAccessibilityAction({ nativeEvent: { actionName: 'activate' } });
+  assert.equal(exited, 1, 'assistive-tech activate action exits Story Time');
 }
 
 // 5. Route/screen wiring checks for Story Time guards.

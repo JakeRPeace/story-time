@@ -39,6 +39,34 @@ assert.equal(prepared[1], 0xd8);
 assert.equal(stripped[0], 0xff);
 assert.equal(stripped[stripped.length - 1], 0xd9);
 
+// XMP APP1, APP13 IPTC, 0xFF fill padding bytes, and non-ICC APP2 are stripped.
+const xmpPayload = Buffer.from('http://ns.adobe.com/xap/1.0/\0<xmp/>', 'ascii');
+const iptcPayload = Buffer.from('Photoshop 3.0\0IPTC', 'ascii');
+const mpfPayload = Buffer.from('MPF\0thumb', 'ascii');
+const iccPayload = Buffer.from('ICC_PROFILE\0iccdata', 'ascii');
+const segment = (markerHigh, markerLow, payload) => {
+  const len = payload.length + 2;
+  return Buffer.concat([Buffer.from([markerHigh, markerLow, len >> 8, len & 0xff]), payload]);
+};
+const richJpeg = Buffer.concat([
+  Buffer.from([0xff, 0xd8, 0xff]), // extra 0xFF fill byte
+  segment(0xff, 0xe1, xmpPayload),
+  segment(0xff, 0xed, iptcPayload),
+  segment(0xff, 0xe2, mpfPayload),
+  segment(0xff, 0xe2, iccPayload),
+  Buffer.from([0xff, 0xd9]),
+]);
+assert.equal(image.jpegHasExif(richJpeg), true);
+const cleanedRich = Buffer.from(prepare.preparedChildPhotoBytes(richJpeg));
+assert.equal(image.jpegHasExif(cleanedRich), false);
+assert.equal(cleanedRich.includes(Buffer.from('ns.adobe.com')), false);
+assert.equal(cleanedRich.includes(Buffer.from('IPTC')), false);
+assert.equal(cleanedRich.includes(Buffer.from('MPF\0')), false);
+assert.equal(cleanedRich.includes(Buffer.from('ICC_PROFILE\0')), true);
+const malformedJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe1, 0x00, 0x20, 0x45]);
+assert.equal(image.jpegHasExif(malformedJpeg), true);
+assert.throws(() => prepare.preparedChildPhotoBytes(malformedJpeg), /could not be prepared/);
+
 const png = Buffer.concat([
   Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
   Buffer.from([0, 0, 0, 4, 0x74, 0x45, 0x58, 0x74, 1, 2, 3, 4, 0, 0, 0, 0]),

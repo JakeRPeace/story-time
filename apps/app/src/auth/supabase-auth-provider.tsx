@@ -10,7 +10,9 @@ import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import type { AuthContextValue, Session, Role } from '@/auth/types';
 import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
 import { reportClientFailure, withFailurePhase } from '@/data/client-failure-reporting';
+import { clearChildPhotoUrlCache } from '@/data/child-photo-storage';
 import { getSupabaseClient } from '@/data/supabase-client';
+import { invalidateLibraryRemoteCache } from '@/data/use-app-stories';
 
 async function appSession(session: SupabaseSession | null, client: SupabaseClient): Promise<Session | null> {
   if (!session) return null;
@@ -70,6 +72,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
     let unsubscribeAuth: (() => void) | undefined;
     let authClient: SupabaseClient | undefined;
     let lastUserId: string | undefined;
+    let initialHandled = false;
 
     const syncAutoRefresh = (nextState: AppStateStatus | string | null | undefined) => {
       if (!authClient) return;
@@ -82,12 +85,15 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
 
     const appStateSubscription = AppState.addEventListener('change', syncAutoRefresh);
 
-    const updateSession = (next: SupabaseSession | null) => {
+    const updateSession = (next: SupabaseSession | null, options?: { background?: boolean }) => {
       if (!mounted) return;
       const version = ++sessionVersion.current;
-      setSession((current) => next && current?.identity.id === next.user.id ? current : null);
-      setAuthLoadError(false);
-      setStatus(next ? 'loading' : 'signed-out');
+      const background = Boolean(options?.background && next);
+      if (!background) {
+        setSession((current) => next && current?.identity.id === next.user.id ? current : null);
+        setAuthLoadError(false);
+        setStatus(next ? 'loading' : 'signed-out');
+      }
       if (!next || !authClient) return;
       // Supabase auth callbacks run under its session lock. Schedule database
       // reads after that callback returns, then discard any stale completion.
@@ -100,7 +106,8 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
           setStatus(resolved ? 'signed-in' : 'signed-out');
         }).catch((error) => {
           if (!mounted || version !== sessionVersion.current) return;
-          reportClientFailure({ source: 'auth.load', error });
+          reportClientFailure({ source: background ? 'auth.refresh' : 'auth.load', error });
+          if (background) return;
           setSession((current) => {
             if (sessionVersion.current !== version) return current;
             return current?.identity.id === next.user.id ? current : fallbackSession(next);
@@ -117,26 +124,47 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
         if (!mounted) return;
         authClient = client;
         clientRef.current = client;
-        syncAutoRefresh(AppState.currentState);
 
         const { data } = client.auth.onAuthStateChange((event, next) => {
+          if (event === 'INITIAL_SESSION') {
+            initialHandled = true;
+            lastUserId = next?.user.id;
+            updateSession(next);
+            return;
+          }
           if (event === 'SIGNED_IN' && next?.user.id) {
-            if (lastUserId && lastUserId !== next.user.id) clearInvitePrefills();
+            if (lastUserId && lastUserId !== next.user.id) {
+              clearInvitePrefills();
+              clearChildPhotoUrlCache();
+              invalidateLibraryRemoteCache();
+            }
             lastUserId = next.user.id;
           }
           if (event === 'SIGNED_OUT') {
             lastUserId = undefined;
             clearInvitePrefills();
+            clearChildPhotoUrlCache();
+            invalidateLibraryRemoteCache();
             void clearPendingInvitationOnSignOut(getPendingInvitationStorage()).catch(() => {});
+            updateSession(next);
+            return;
+          }
+          if ((event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') && next?.user.id && next.user.id === lastUserId) {
+            updateSession(next, { background: true });
+            return;
           }
           updateSession(next);
         });
         unsubscribeAuth = () => data.subscription.unsubscribe();
+        syncAutoRefresh(AppState.currentState);
 
         const { data: sessionData, error } = await client.auth.getSession();
         if (error) throw error;
-        lastUserId = sessionData.session?.user.id;
-        updateSession(sessionData.session);
+        if (!initialHandled) {
+          initialHandled = true;
+          lastUserId = sessionData.session?.user.id;
+          updateSession(sessionData.session);
+        }
       } catch (error) {
         reportClientFailure({ source: 'auth.load', phase: 'getSession', error });
         updateSession(null);
@@ -235,6 +263,8 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
         } catch {
           // Sign-out succeeds even if local cleanup is unavailable.
         }
+        clearChildPhotoUrlCache();
+        invalidateLibraryRemoteCache();
         setSession(null);
         setAuthLoadError(false);
         setStatus('signed-out');

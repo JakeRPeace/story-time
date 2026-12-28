@@ -45,11 +45,16 @@ class InviteShareModule : Module() {
     }
 
     OnActivityEntersBackground {
-      if (continuation != null) sawBackground = true
+      synchronized(this@InviteShareModule) {
+        if (continuation != null) sawBackground = true
+      }
     }
 
     OnActivityEntersForeground {
-      if (continuation == null || !sawBackground) return@OnActivityEntersForeground
+      val shouldSchedule = synchronized(this@InviteShareModule) {
+        continuation != null && sawBackground
+      }
+      if (!shouldSchedule) return@OnActivityEntersForeground
       scheduleDismiss()
     }
 
@@ -67,8 +72,14 @@ class InviteShareModule : Module() {
     val activity = appContext.currentActivity ?: return "dismissed"
     val context = appContext.reactContext ?: return "dismissed"
     return suspendCancellableCoroutine { cont ->
-      continuation = cont
-      sawBackground = false
+      val safety = Runnable { finish("dismissed") }
+      synchronized(this) {
+        clearTimers()
+        continuation = cont
+        sawBackground = false
+        safetyRunnable = safety
+        mainHandler.postDelayed(safety, SAFETY_TIMEOUT_MS)
+      }
       cont.invokeOnCancellation {
         synchronized(this) {
           if (continuation === cont) {
@@ -77,8 +88,6 @@ class InviteShareModule : Module() {
           }
         }
       }
-      safetyRunnable = Runnable { finish("dismissed") }
-      mainHandler.postDelayed(safetyRunnable!!, SAFETY_TIMEOUT_MS)
       mainHandler.post {
         try {
           activity.startActivity(chooserIntent(context, message))
@@ -98,10 +107,13 @@ class InviteShareModule : Module() {
   }
 
   private fun scheduleDismiss() {
-    dismissRunnable?.let { mainHandler.removeCallbacks(it) }
-    val runnable = Runnable { finish("dismissed") }
-    dismissRunnable = runnable
-    mainHandler.postDelayed(runnable, DISMISS_GRACE_MS)
+    synchronized(this) {
+      if (continuation == null) return
+      dismissRunnable?.let { mainHandler.removeCallbacks(it) }
+      val runnable = Runnable { finish("dismissed") }
+      dismissRunnable = runnable
+      mainHandler.postDelayed(runnable, DISMISS_GRACE_MS)
+    }
   }
 
   private fun finish(outcome: String) {

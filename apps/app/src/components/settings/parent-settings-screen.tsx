@@ -16,7 +16,7 @@ import { MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion'
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
 import { BookshelfMaxWidth, FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
-import { familyRepository, useAppStories } from '@/data';
+import { familyRepository, invalidateLibraryRemoteCache, useAppStories } from '@/data';
 import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
 import type { BookshelfSummary } from '@/data/story-repository';
 import { isValidFamilyName, normalizeFamilyName, type FamilyAvatarKey } from '@/domain/family-setup';
@@ -62,6 +62,7 @@ export function ParentSettingsScreen() {
         displayName: cleanProfileName,
         ...(profileAvatar ? { avatarKey: profileAvatar } : {}),
       });
+      invalidateLibraryRemoteCache();
       await refresh();
       setEditingProfile(false);
       setProfileMessage('Profile saved.');

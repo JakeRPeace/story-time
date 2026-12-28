@@ -20,7 +20,8 @@ export function useStoryRepository() {
   return storyRepository;
 }
 
-export { useAppStories } from './use-app-stories';
+import { useAppStories, invalidateLibraryRemoteCache } from './use-app-stories';
+export { useAppStories, invalidateLibraryRemoteCache };
 
 /** Return the Story id and Bookshelves that were actually linked for navigation. */
 export async function submitDraft(
@@ -40,13 +41,15 @@ export async function submitDraft(
   }
   const draft = getDraftForUpload(id);
   if (readerId && readerId !== draft.readerId) throw new Error('Only the Reader who recorded this Story can add it');
-  return submitStory(draft, options, {
+  const result = await submitStory(draft, options, {
     files: storyMediaFiles,
     uploadFile: (source, index, url, onProgress) => uploadStoryMediaFile(source, index, url, onProgress),
     publish: (upload) => supabaseStoryRepository.publishStory(upload),
     discard: (id) => discardDraft(id, draft),
     reserveDraftBookshelf: (id, readerId, bookshelfId) => saveDraftReservedBookshelf(id, readerId, bookshelfId, draft),
   });
+  invalidateLibraryRemoteCache();
+  return result;
 }
 
 export async function submitRecoveredRecording(id: string, readerId: string): Promise<StoryPublishResult> {
@@ -70,6 +73,7 @@ export type { StoryUploadProgress } from './story-media';
 export type { RecordingRepository } from './recording-repository';
 export type { PendingTake, RestoreResult, DraftStorySelection, DraftBookSelection } from './local-manifest-core';
 export { NeedsCheckError, normalizeStoryTitleInput, sanitizeDraftStorySelection, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSAGE, PROTECTION_CHECK_MESSAGE, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH } from './local-manifest-core';
+export { STORY_MEDIA_TOO_LONG_MESSAGE } from './story-media';
 export { storiesForChild } from './story-summary';
 export { resolveBookshelfCapabilities, type BookshelfCapabilities } from './bookshelf-capabilities';
 

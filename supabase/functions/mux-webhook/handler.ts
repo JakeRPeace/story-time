@@ -32,21 +32,19 @@ function hexBytes(value: string): Uint8Array | null {
 
 async function verifySignature(rawBody: string, signatureHeader: string | null, secret: string, now: number): Promise<boolean> {
   if (!signatureHeader) return false;
-  const values = new Map<string, string>();
+  let timestamp: string | undefined;
+  const suppliedSignatures: string[] = [];
   for (const part of signatureHeader.split(',')) {
     const separator = part.indexOf('=');
     if (separator < 1) continue;
     const name = part.slice(0, separator).trim();
     const value = part.slice(separator + 1).trim();
-    if (!values.has(name)) values.set(name, value);
+    if (name === 't' && !timestamp) timestamp = value;
+    else if (name === 'v1' && value) suppliedSignatures.push(value);
   }
-  const timestamp = values.get('t');
-  const suppliedSignature = values.get('v1');
-  if (!timestamp || !/^\d{1,12}$/.test(timestamp) || !suppliedSignature) return false;
+  if (!timestamp || !/^\d{1,12}$/.test(timestamp) || suppliedSignatures.length === 0) return false;
   const time = Number(timestamp);
   if (!Number.isSafeInteger(time) || Math.abs(Math.floor(now / 1000) - time) > MUX_TIMESTAMP_TOLERANCE_SECONDS) return false;
-  const signatureBytes = hexBytes(suppliedSignature);
-  if (!signatureBytes) return false;
   const key = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(secret),
@@ -57,7 +55,12 @@ async function verifySignature(rawBody: string, signatureHeader: string | null, 
   const expected = new Uint8Array(await crypto.subtle.sign(
     'HMAC', key, new TextEncoder().encode(timestamp + '.' + rawBody),
   ));
-  return constantTimeEqual(expected, signatureBytes);
+  let matched = false;
+  for (const supplied of suppliedSignatures) {
+    const signatureBytes = hexBytes(supplied);
+    if (signatureBytes && constantTimeEqual(expected, signatureBytes)) matched = true;
+  }
+  return matched;
 }
 
 function parsePassthrough(value: unknown): { storyId: string; segmentIndex: number | null } | null {
@@ -131,6 +134,32 @@ function parseErroredEvent(event: MuxWebhookEvent): {
   if (!passthrough) return null;
   return {
     eventId: event.id, uploadId: data.upload_id, assetId: data.id,
+    storyId: passthrough.storyId, segmentIndex: passthrough.segmentIndex,
+  };
+}
+
+function parseUploadFailedEvent(event: MuxWebhookEvent): {
+  eventId: string;
+  uploadId: string;
+  assetId: string | null;
+  storyId: string;
+  segmentIndex: number | null;
+} | null {
+  const data = event.data && typeof event.data === 'object' && !Array.isArray(event.data)
+    ? event.data as Record<string, unknown>
+    : null;
+  const settings = data?.new_asset_settings && typeof data.new_asset_settings === 'object' && !Array.isArray(data.new_asset_settings)
+    ? data.new_asset_settings as Record<string, unknown>
+    : null;
+  if (!data || typeof event.id !== 'string' || !event.id || event.id.length > 255 ||
+    typeof data.id !== 'string' || !data.id || data.id.length > 255) return null;
+  const passthrough = parsePassthrough(settings?.passthrough ?? data.passthrough);
+  if (!passthrough) return null;
+  const assetId = typeof data.asset_id === 'string' && data.asset_id && data.asset_id.length <= 255
+    ? data.asset_id
+    : null;
+  return {
+    eventId: event.id, uploadId: data.id, assetId,
     storyId: passthrough.storyId, segmentIndex: passthrough.segmentIndex,
   };
 }
@@ -218,6 +247,17 @@ export function createMuxWebhookHandler(
       }
     } else if (event.type === 'video.asset.errored') {
       const parsed = parseErroredEvent(event);
+      if (!parsed) return reply(400, { error: 'Webhook unavailable' });
+      rpcName = 'fail_mux_story_upload';
+      rpcBody = {
+        target_event_id: parsed.eventId,
+        target_upload_id: parsed.uploadId,
+        target_asset_id: parsed.assetId,
+        target_story_id: parsed.storyId,
+        ...(parsed.segmentIndex === null ? {} : { target_segment_index: parsed.segmentIndex }),
+      };
+    } else if (event.type === 'video.upload.errored' || event.type === 'video.upload.timed_out') {
+      const parsed = parseUploadFailedEvent(event);
       if (!parsed) return reply(400, { error: 'Webhook unavailable' });
       rpcName = 'fail_mux_story_upload';
       rpcBody = {

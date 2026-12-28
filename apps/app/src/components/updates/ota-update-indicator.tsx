@@ -1,11 +1,16 @@
 import { reportClientFailure } from '@/data/client-failure-reporting';
 import * as Updates from 'expo-updates';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { isHostedPreviewEnabled } from '@/data/hosted-preview';
+import {
+  hasAnyAppActivityGuard,
+  hasAppActivityGuard,
+  subscribeAppActivityGuards,
+} from '@/lib/app-activity-guard';
 
 const AUTO_CHECK_INTERVAL_MS = 60_000;
 const AUTO_RELOAD_DELAY_MS = 650;
@@ -25,8 +30,8 @@ export function formatPreviewBuildLabel(currentlyRunning: {
 }): string {
   const channelLabel = currentlyRunning.channel === 'testflight'
     ? 'TestFlight'
-    : currentlyRunning.channel === 'preview'
-      ? 'Preview'
+    : currentlyRunning.channel === 'production'
+      ? 'Production'
       : 'Preview';
   if (!currentlyRunning.isEmbeddedLaunch && currentlyRunning.updateId) {
     return `${channelLabel} · OTA ${currentlyRunning.updateId.slice(-7)}`;
@@ -195,15 +200,27 @@ function ActiveOtaUpdateIndicator() {
     };
   }, [checkAndFetchUpdate]);
 
-  // Auto-reload cleanly once an update finishes downloading.
+  const reloadBlocked = useSyncExternalStore(
+    subscribeAppActivityGuards,
+    hasAnyAppActivityGuard,
+    () => false,
+  );
+  const storyTimeActive = useSyncExternalStore(
+    subscribeAppActivityGuards,
+    () => hasAppActivityGuard('story-time'),
+    () => false,
+  );
+
+  // Auto-reload cleanly once an update finishes downloading and no guarded
+  // flow (recording, uploading, playback, or Story Time) is active.
   useEffect(() => {
-    if (!(isUpdatePending || reloadQueued) || reloadTriggeredRef.current) return;
+    if (!(isUpdatePending || reloadQueued) || reloadBlocked || reloadTriggeredRef.current) return;
     reloadTriggeredRef.current = true;
     const timer = setTimeout(() => {
       void triggerReload();
     }, AUTO_RELOAD_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [isUpdatePending, reloadQueued, triggerReload]);
+  }, [isUpdatePending, reloadQueued, reloadBlocked, triggerReload]);
 
   const banner = resolveOtaBannerState({
     isChecking,
@@ -217,7 +234,7 @@ function ActiveOtaUpdateIndicator() {
     manualFeedback,
   });
 
-  const showPreviewBadge = isHostedPreviewEnabled();
+  const showPreviewBadge = !storyTimeActive && isHostedPreviewEnabled();
   const previewLabel = showPreviewBadge ? formatPreviewBuildLabel(currentlyRunning) : null;
 
   if (!banner && !previewLabel) return null;

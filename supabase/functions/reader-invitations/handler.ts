@@ -6,7 +6,8 @@ import { computeRecipientKeyHmac, isValidRecipientHmacKey } from './recipient-ke
 type InvitationRow = {
   id: string;
   created_by: string;
-  email: string;
+  email: string | null;
+  delivery_mode?: string | null;
   display_name: string | null;
   status: string;
   expires_at: string;
@@ -329,11 +330,17 @@ export function createReaderInvitationsHandler(
           }
           const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
           const { data: invitationRows, error: readError } = await service.from('reader_invitations')
-            .select('id,created_by,email,display_name,status,expires_at,token_hash,staged_token_hash,staged_token_ciphertext,staged_expires_at,staged_previous_status,staged_created_at,staged_send_count')
+            .select('id,created_by,email,delivery_mode,display_name,status,expires_at,token_hash,staged_token_hash,staged_token_ciphertext,staged_expires_at,staged_previous_status,staged_created_at,staged_send_count')
             .eq('id', body.invitationId).eq('created_by', user.id).maybeSingle();
           const invitation = invitationRows as InvitationRow | null;
           if (readError || !invitation || !['pending', 'expired', 'declined'].includes(invitation.status)) {
             return reply(404, { error: 'Invitation unavailable' });
+          }
+          if (invitation.delivery_mode === 'link' || !invitation.email) {
+            return reply(409, {
+              code: 'INVITATION_CANNOT_RESEND',
+              error: 'Share links cannot be resent. Create a new link instead.',
+            });
           }
           if (!isRecipientAllowed(invitation.email, env.READER_INVITATION_RECIPIENT_ALLOWLIST)) {
             return reply(403, {
@@ -683,7 +690,10 @@ export function createReaderInvitationsHandler(
         }
         case 'decline': {
           const token = typeof body.token === 'string' ? body.token : '';
-          if (!/^[0-9a-f]{64}$/.test(token) || !user.email || !user.email_confirmed_at) {
+          if (!/^[0-9a-f]{64}$/.test(token)) {
+            return reply(403, { code: 'INVITATION_UNAVAILABLE', error: 'This invitation is no longer available.' });
+          }
+          if (!user.email || !user.email_confirmed_at) {
             return reply(403, { code: 'EMAIL_MISMATCH', error: 'Sign in with the invited, confirmed email address.' });
           }
           const service = createClient(url, serviceKey, { global: { fetch: fetcher } });

@@ -209,13 +209,17 @@ async function uploadWithMux(
 async function addMuxProviders(
   client: Awaited<ReturnType<typeof getSupabaseClient>>,
   rows: SupabaseStoryRecord[],
+  force = false,
 ): Promise<SupabaseStoryRecord[]> {
   // Keep default Storage reads compatible until migration 0013 is deployed and
-  // the Mux preview switch is intentionally enabled.
-  if (process.env.EXPO_PUBLIC_MUX_UPLOAD !== 'on' || !rows.length) return rows;
+  // either the Mux upload flag is enabled or a row has no Storage media_paths.
+  if ((!force && process.env.EXPO_PUBLIC_MUX_UPLOAD !== 'on') || !rows.length) return rows;
   const ids = [...new Set(rows.map((row) => row.id))];
   const { data, error, status } = await client.from('stories').select('id, media_provider').in('id', ids);
-  if (error) throw withFailurePhase('storyMediaProviders', error, status);
+  if (error) {
+    if (force && error.code === '42703') return rows;
+    throw withFailurePhase('storyMediaProviders', error, status);
+  }
   const providers = new Map((data ?? []).map((row) => [row.id, row.media_provider]));
   return rows.map((row) => ({ ...row, media_provider: providers.get(row.id) }));
 }
@@ -333,16 +337,41 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       }
     }
 
+    const hasOwnedShelf = (shelvesResult.data ?? []).some((row) => row.owner_id === viewer.id);
+    const ownedReaderCounts = new Map<string, number>();
+    let hasOwnedReaderCountsRpc = false;
+    if (hasOwnedShelf && typeof client.rpc === 'function') {
+      const countsResult = await client.rpc('list_owned_bookshelf_reader_counts');
+      if (!countsResult.error && Array.isArray(countsResult.data)) {
+        hasOwnedReaderCountsRpc = true;
+        for (const item of countsResult.data as Array<{ bookshelf_id?: unknown; active_reader_count?: unknown }>) {
+          if (typeof item.bookshelf_id === 'string' && typeof item.active_reader_count === 'number') {
+            ownedReaderCounts.set(item.bookshelf_id, item.active_reader_count);
+          }
+        }
+      } else if (
+        countsResult.error &&
+        countsResult.error.code !== 'PGRST202' &&
+        countsResult.error.code !== '42883' &&
+        countsResult.status !== 404
+      ) {
+        throw withFailurePhase('list_owned_bookshelf_reader_counts', countsResult.error, countsResult.status);
+      }
+    }
+
     return (shelvesResult.data ?? []).map((row) => {
       const viewerRole = row.owner_id === viewer.id ? 'parent'
         : membersResult.data?.find((member) => member.bookshelf_id === row.id && member.user_id === viewer.id && member.status === 'active')?.role;
       let readerCount: number | undefined;
       if (viewerRole === 'parent') {
-        const readerIds = new Set(activeReaderIdsByShelf.get(row.id) ?? []);
-        if (row.owner_id && storyCreatorsByShelf.get(row.id)?.has(row.owner_id)) {
-          readerIds.add(row.owner_id);
+        const parentAlsoRecorded = Boolean(row.owner_id && storyCreatorsByShelf.get(row.id)?.has(row.owner_id));
+        if (hasOwnedReaderCountsRpc) {
+          readerCount = (ownedReaderCounts.get(row.id) ?? 0) + (parentAlsoRecorded ? 1 : 0);
+        } else {
+          const readerIds = new Set(activeReaderIdsByShelf.get(row.id) ?? []);
+          if (parentAlsoRecorded && row.owner_id) readerIds.add(row.owner_id);
+          readerCount = readerIds.size;
         }
-        readerCount = readerIds.size;
       }
       return {
         ...mapBookshelfRecord(row),
@@ -371,9 +400,8 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       const storyValue = (link as SupabaseStoryLinkRecord).stories;
       return Array.isArray(storyValue) ? storyValue[0] : storyValue;
     }).filter((row): row is SupabaseStoryRecord => !!row);
-    const playableRows = await addMuxProviders(client, rows);
-    const profiles = await readerProfileMap(client, playableRows);
-    return playableRows
+    const profiles = await readerProfileMap(client, rows);
+    return rows
       .map((row) => applyReaderProfile(mapStoryRecord(row), profiles.get(row.created_by ?? '')))
       .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
   },
@@ -393,7 +421,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       const linked = data as SupabaseStoryLinkRecord | null;
       const row = Array.isArray(linked?.stories) ? linked.stories[0] : linked?.stories;
       if (!row) return undefined;
-      const [playableRow] = await addMuxProviders(client, [row]);
+      const [playableRow] = await addMuxProviders(client, [row], !row.media_paths?.length);
       const profiles = await readerProfileMap(client, [playableRow]);
       return playableStory(playableRow, profiles.get(playableRow.created_by ?? ''));
     }
@@ -405,7 +433,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
 
     if (error) throw new Error('Could not load this Story');
     if (!data) return undefined;
-    const [playableRow] = await addMuxProviders(client, [data]);
+    const [playableRow] = await addMuxProviders(client, [data], !data.media_paths?.length);
     const profiles = await readerProfileMap(client, [playableRow]);
     return playableStory(playableRow, profiles.get(playableRow.created_by ?? ''));
   },

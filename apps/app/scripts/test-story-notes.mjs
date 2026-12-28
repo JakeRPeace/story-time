@@ -740,6 +740,7 @@ try {
     ui.os = platform === 'native' ? 'ios' : 'web'; ui.hooks = []; ui.sources = [];
     let returnedRecord = render(Record);
     byId(returnedRecord, 'story-title-input').props.onChangeText('A title that stays with the draft');
+    await new Promise((resolve) => setTimeout(resolve, 450));
     await settle();
     assert.equal(JSON.parse(persisted()).stories[0].title, 'A title that stays with the draft',
       'typing the title persists it on the active draft');
