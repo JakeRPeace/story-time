@@ -1,4 +1,5 @@
 import { reportClientFailure } from '@/data/client-failure-reporting';
+import { readEdgeFunctionErrorPayload } from '@/data/edge-function-error';
 import { Platform } from 'react-native';
 import { router } from 'expo-router';
 
@@ -94,17 +95,13 @@ export async function readInvitationErrorDetails(error: unknown): Promise<{ code
     ? error as { context?: unknown; message?: unknown }
     : undefined;
   const message = typeof candidate?.message === 'string' ? candidate.message : undefined;
-  if (candidate?.context instanceof Response) {
-    try {
-      const payload = await candidate.context.clone().json() as { code?: unknown; error?: unknown; message?: unknown };
-      return {
-        code: payload.code,
-        message: typeof payload.error === 'string' ? payload.error
-          : typeof payload.message === 'string' ? payload.message : message,
-      };
-    } catch {
-      return { message };
-    }
+  const payload = await readEdgeFunctionErrorPayload(candidate?.context);
+  if (payload) {
+    return {
+      code: payload.code,
+      message: typeof payload.error === 'string' ? payload.error
+        : typeof payload.message === 'string' ? payload.message : message,
+    };
   }
   return { message };
 }

@@ -1,4 +1,5 @@
 import { reportClientFailure } from './client-failure-reporting';
+import { readEdgeFunctionErrorPayload } from './edge-function-error';
 import { getSupabaseClient } from './supabase-client';
 
 export type ReaderInvitationStatus = 'pending' | 'active' | 'expired' | 'declined' | 'removed';
@@ -55,14 +56,9 @@ async function invoke<T>(action: Record<string, unknown>): Promise<T> {
     const { data, error } = await client.functions.invoke('reader-invitations', { body: action });
     if (error) {
       reportClientFailure({ source: 'invite', phase: typeof action.action === 'string' ? action.action : 'request', error });
-      const context = error.context;
-      if (context instanceof Response) {
-        try {
-          const body = await context.clone().json() as { error?: unknown };
-          if (typeof body.error === 'string') throw new ReaderInvitationsUnavailableError(body.error);
-        } catch (cause) {
-          if (cause instanceof ReaderInvitationsUnavailableError) throw cause;
-        }
+      const payload = await readEdgeFunctionErrorPayload(error.context);
+      if (typeof payload?.error === 'string' && payload.error.trim()) {
+        throw new ReaderInvitationsUnavailableError(payload.error.trim());
       }
       throw new ReaderInvitationsUnavailableError();
     }

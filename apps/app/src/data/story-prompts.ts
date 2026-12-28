@@ -1,3 +1,4 @@
+import { readEdgeFunctionErrorPayload } from './edge-function-error';
 import { supabaseStoriesSelected } from './hosted-preview';
 import { getSupabaseClient } from './supabase-client';
 import {
@@ -212,16 +213,9 @@ export async function fetchStoryPromptIdeas(
     });
     const { data, error } = await invoke(requestBody);
     if (error) {
-      const context = error.context;
-      if (context instanceof Response) {
-        try {
-          const errorBody = await context.clone().json() as { error?: unknown };
-          if (typeof errorBody.error === 'string' && errorBody.error.trim()) {
-            throw new StoryPromptsUnavailableError(errorBody.error.trim());
-          }
-        } catch (cause) {
-          if (cause instanceof StoryPromptsUnavailableError) throw cause;
-        }
+      const errorBody = await readEdgeFunctionErrorPayload(error.context);
+      if (typeof errorBody?.error === 'string' && errorBody.error.trim()) {
+        throw new StoryPromptsUnavailableError(errorBody.error.trim());
       }
       throw new StoryPromptsUnavailableError();
     }

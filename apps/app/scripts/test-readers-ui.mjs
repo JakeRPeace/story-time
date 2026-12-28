@@ -459,4 +459,110 @@ const {
     else delete globalThis.__DEV__;
   }
 
+  // Edge Function error payloads parse cleanly on standard Response, throwing clone(), text-only, and plain objects.
+  {
+    const { readEdgeFunctionErrorPayload } = loadTsModule('@/data/edge-function-error');
+    const std = await readEdgeFunctionErrorPayload(
+      new Response(JSON.stringify({ code: 'RECIPIENT_NOT_ALLOWED', error: 'Blocked' }), { status: 403 }),
+    );
+    assert.deepEqual(std, { code: 'RECIPIENT_NOT_ALLOWED', error: 'Blocked' });
+
+    const throwingClone = await readEdgeFunctionErrorPayload({
+      clone() { throw new TypeError('Already read'); },
+      async json() { return { error: 'Invitations can’t be sent to this email address yet.' }; },
+    });
+    assert.deepEqual(throwingClone, { error: 'Invitations can’t be sent to this email address yet.' });
+
+    const textOnly = await readEdgeFunctionErrorPayload({
+      async text() { return JSON.stringify({ error: 'Text-only server reason' }); },
+    });
+    assert.deepEqual(textOnly, { error: 'Text-only server reason' });
+
+    const plain = await readEdgeFunctionErrorPayload({ error: 'Direct error' });
+    assert.deepEqual(plain, { error: 'Direct error' });
+
+    const { readerInvitationRepository, ReaderInvitationsUnavailableError } = loadTsModule(
+      '@/data/reader-invitation-repository',
+      {
+        stubs: {
+          '@/data/supabase-client': {
+            getSupabaseClient: async () => ({
+              functions: {
+                async invoke() {
+                  return {
+                    data: null,
+                    error: {
+                      name: 'FunctionsHttpError',
+                      message: 'Edge Function returned a non-2xx status code',
+                      context: {
+                        status: 403,
+                        clone() { throw new Error('clone unsupported'); },
+                        async json() { return { error: 'Invitations can’t be sent to this email address yet. No invitation was created.' }; },
+                      },
+                    },
+                  };
+                },
+              },
+            }),
+          },
+        },
+      },
+    );
+    await assert.rejects(
+      readerInvitationRepository.send({ email: 'reader@example.com', bookshelfIds: ['shelf-a'] }),
+      (err) => err instanceof ReaderInvitationsUnavailableError &&
+        err.message === 'Invitations can’t be sent to this email address yet. No invitation was created.',
+    );
+  }
+
+  // Expired share-link rows (email === '') omit the email-only "Send a new invitation" action.
+  {
+    slots = []; cursor = 0;
+    const { ReaderActionButton } = loadTsModule('@/components/readers/readers-ui', {
+      stubs: { react: reactStub, '@/components/themed-text': { ThemedText: text } },
+    });
+    ui.ReaderActionButton = ReaderActionButton;
+    const { ReadersScreen } = loadTsModule('@/components/readers/readers-screen', {
+      stubs: {
+        react: reactStub,
+        '@/components/themed-text': { ThemedText: text },
+        '@/data/reader-invitation-repository': {},
+        '@/components/readers/readers-helpers': { isReaderActionErrorForCard: () => false, shouldShowReaderEmptyState: () => false },
+        '@/components/readers/readers-ui': ui,
+      },
+    });
+    const resolveNode = (node) => {
+      if (Array.isArray(node)) return node.map(resolveNode);
+      if (!node || typeof node !== 'object') return node;
+      if (typeof node.type === 'function') return resolveNode(node.type(node.props));
+      if (node.props?.children !== undefined) return { ...node, props: { ...node.props, children: resolveNode(node.props.children) } };
+      return node;
+    };
+    const walkNodes = (node, acc = []) => {
+      if (Array.isArray(node)) node.forEach((child) => walkNodes(child, acc));
+      else if (node && typeof node === 'object') { acc.push(node); walkNodes(node.props?.children, acc); }
+      return acc;
+    };
+    const nodes = walkNodes(resolveNode(ReadersScreen({
+      access: 'parent',
+      available: true,
+      readers: [{ id: 'inv-link-expired', status: 'expired', email: '', bookshelfIds: ['shelf-a'] }],
+      loading: false,
+      canRetryListLoad: false,
+      onBack() {},
+      onInvite() {},
+      onRetry() {},
+      onCancel() {},
+      onResend() {},
+      onInviteAgain() {},
+      onRemove() {},
+      onViewStories() {},
+    })));
+    assert.equal(
+      nodes.some((n) => n.props?.testID === 'readers-row-expired-action-inv-link-expired'),
+      false,
+      'expired link row omits email-only Send a new invitation button',
+    );
+  }
+
   console.log('Readers UI rendered assertions passed.');

@@ -257,7 +257,7 @@ export function ReadersScreen({
                       )}
                     </>
                   )}
-                  {(invitation.status === 'expired' || invitation.status === 'declined' || invitation.status === 'removed') && (
+                  {Boolean(invitation.email) && (invitation.status === 'expired' || invitation.status === 'declined' || invitation.status === 'removed') && (
                     <ReaderActionButton
                       label={invitation.status === 'removed' ? 'Invite again' : 'Send a new invitation'}
                       variant="outline"
