@@ -35,7 +35,7 @@ Deno.test('A live link token returns only validity without requesting a photo si
     body: JSON.stringify({ token }),
   }));
   const body = await response.json();
-  assertEquals(body, { valid: true });
+  assertEquals(body, { valid: true, deliveryMode: 'link' });
 });
 
 Deno.test('A valid email invitation returns only validity and a bad token returns false', async () => {
@@ -48,10 +48,18 @@ Deno.test('A valid email invitation returns only validity and a bad token return
     method: 'POST',
     body: JSON.stringify({ token }),
   }));
-  assertEquals(await emailResponse.json(), { valid: true });
+  assertEquals(await emailResponse.json(), { valid: true, deliveryMode: 'email' });
   const invalid = await createReaderInvitationPreviewHandler(env, fetcher)(new Request('https://edge.example.test/preview', {
     method: 'POST',
     body: JSON.stringify({ token: 'nope' }),
   }));
   assertEquals(await invalid.json(), { valid: false });
+  const failing = await createReaderInvitationPreviewHandler(env, async () => {
+    return Response.json({ message: 'outage' }, { status: 500 });
+  })(new Request('https://edge.example.test/preview', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  }));
+  assertEquals(failing.status, 503);
+  assertEquals(await failing.json(), { valid: false, unavailable: true });
 });

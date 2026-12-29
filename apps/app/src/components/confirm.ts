@@ -66,7 +66,7 @@ export function confirmStartFresh(): Promise<boolean> {
 
 export function confirmRemoveReader(name: string): Promise<boolean> {
   return withNativeDialog(() => new Promise((resolve) => {
-    Alert.alert(`Remove ${name}?`, 'They will no longer be able to add Stories to this Bookshelf.', [
+    Alert.alert(`Remove ${name}?`, 'They will immediately lose access to this Bookshelf and their past Stories here.', [
       { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
       { text: 'Remove', style: 'destructive', onPress: () => resolve(true) },
     ], { cancelable: true, onDismiss: () => resolve(false) });

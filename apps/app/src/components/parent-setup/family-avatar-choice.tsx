@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { GardenArtwork, type GardenArtworkVariant } from '@/components/garden/garden-artwork';
 import { ThemedText } from '@/components/themed-text';
 import { MotionView, usePressSpring } from '@/components/ui/motion';
-import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
+import { FontFamily, FontStyle, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { FAMILY_AVATARS, type FamilyAvatarKey } from '@/domain/family-setup';
 
 const AVATAR_MEDALLION: Record<FamilyAvatarKey, GardenArtworkVariant> = {
@@ -98,11 +98,13 @@ export function FamilyAvatarMark({
   fallbackLabel,
   size = 44,
   imageUrl,
+  onImageError,
 }: {
   avatarKey?: FamilyAvatarKey;
   fallbackLabel: string;
   size?: number;
   imageUrl?: string;
+  onImageError?: () => void;
 }) {
   const ringPadding = size >= 64 ? 3 : 2;
   const innerSize = Math.max(16, size - ringPadding * 2 - 3);
@@ -126,6 +128,7 @@ export function FamilyAvatarMark({
           source={{ uri: imageUrl }}
           style={{ width: innerSize, height: innerSize, borderRadius: innerSize / 2 }}
           contentFit="cover"
+          onError={onImageError}
         />
       ) : avatarKey ? (
         <View
@@ -148,6 +151,7 @@ export function FamilyAvatarMark({
             },
           ]}>
           <ThemedText
+            allowFontScaling={false}
             style={[
               styles.initialText,
               { fontSize: Math.max(12, Math.round(innerSize * 0.48)), lineHeight: Math.round(innerSize * 0.64) },
@@ -162,7 +166,7 @@ export function FamilyAvatarMark({
 
 const styles = StyleSheet.create({
   group: { gap: SpacingScale.sm },
-  label: { fontFamily: FontFamily.bodySemiBold, color: Palette.inkStrong },
+  label: { ...FontStyle.bodySemiBold, color: Palette.inkStrong },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: SpacingScale.sm },
   choice: {
     minWidth: 68,
@@ -236,6 +240,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 17,
     color: Palette.ink,
-    fontFamily: FontFamily.bodyMedium,
+    ...FontStyle.bodyMedium,
   },
 });

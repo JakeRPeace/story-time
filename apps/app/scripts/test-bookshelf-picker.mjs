@@ -73,6 +73,7 @@ assert.equal(state.shouldShowBookshelfPicker(shelves.slice(0, 2)), true);
 
 const theme = {
   FontFamily: { bodySemiBold: 'synthetic-body-semibold' },
+  FontStyle: { bodySemiBold: {} },
   Palette: { card: '#fffdf7', cardBorder: '#e4dac6', green: '#e2e9d9', leafLine: '#738765', muted: '#6c6757', paper: '#faf6eb', sageButton: '#566b4a' },
   Radii: { lg: 14, md: 12 },
   SpacingScale: { md: 12, sm: 8, lg: 16, touchTarget: 44 },

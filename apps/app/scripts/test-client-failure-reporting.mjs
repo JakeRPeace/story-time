@@ -23,7 +23,7 @@ const {
       nativeApplicationVersion: '1.2.3',
       expoConfig: { version: '1.2.3', extra: { familyStoryDevPreview: true } },
     },
-    '@/data/hosted-preview': { isHostedPreviewEnabled: () => true },
+    '@/data/hosted-preview': { isHostedPreviewEnabled: () => true, isSupabaseClientEnabled: () => true },
     '@/data/supabase-client': {
       async getSupabaseClient() {
         return {

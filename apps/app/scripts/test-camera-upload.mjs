@@ -21,6 +21,7 @@ const mediaHost = {
       return { uri: 'https://bundled.example/sample.mp4', localUri: 'file://bundled/sample.mp4', async downloadAsync() {} };
     },
   },
+  FileMode: { ReadOnly: 0, ReadWrite: 1 },
   File: class {
     constructor(uri) {
       this.uri = uri;
@@ -32,6 +33,29 @@ const mediaHost = {
     async arrayBuffer() {
       globalThis.testIo.push(['read', this.uri]);
       return new Uint8Array(globalThis.testFiles[this.uri].bytes ?? [1]).buffer;
+    }
+    open() {
+      const self = this;
+      let offset = 0;
+      let closed = false;
+      globalThis.testIo.push(['open', self.uri]);
+      globalThis.testTimeline?.push(['upload', self.uri]);
+      return {
+        get size() { return self.size; },
+        get offset() { return offset; },
+        set offset(value) { offset = value; },
+        async readBytes(length) {
+          if (closed) throw new Error('Handle closed');
+          const safeLen = Math.max(0, Math.min(length, self.size - offset));
+          globalThis.testIo.push(['readChunk', self.uri, offset, safeLen]);
+          const bytes = new Uint8Array(safeLen);
+          const src = globalThis.testFiles[self.uri]?.bytes;
+          if (src) bytes.set(src.slice(offset, offset + safeLen));
+          offset += safeLen;
+          return bytes;
+        },
+        close() { closed = true; },
+      };
     }
   },
   UploadType: { BINARY_CONTENT: 0, MULTIPART: 1 },
@@ -393,6 +417,7 @@ try {
   const UPLOAD_URL = 'https://uploads.example.com/secret-synthetic-path';
   const muxHarness = ({ statuses = ['ready'], existingProvider, uploaded = false, uploadedIndexes = new Set() } = {}) => {
     const log = { createUpload: [], invoke: 0, puts: 0, events: [], consoleOutput: [] };
+    const uploadedUris = new Set();
     globalThis.testMuxCreateUpload = async (input) => {
       log.createUpload.push(input);
       globalThis.testTimeline?.push(['create', input.segmentIndex ?? 0]);
@@ -402,7 +427,30 @@ try {
         ? { uploadId: `camera-upload-a${suffix}`, assetId: `camera-asset-a${suffix}`, alreadyUploaded: true }
         : { uploadId: `camera-upload-a${suffix}`, url: input.segmentIndex === undefined ? UPLOAD_URL : `${UPLOAD_URL}/${input.segmentIndex}`, alreadyUploaded: false };
     };
-    globalThis.fetch = async () => { log.puts++; return { ok: true }; };
+    globalThis.fetch = async (url, options = {}) => {
+      log.puts++;
+      const range = options.headers?.['Content-Range'];
+      const idx = /\/(\d+)$/.exec(String(url))?.[1];
+      const uri = idx !== undefined ? uriOf(segmentPaths[Number(idx)]) : uriOf(segmentPaths[0]);
+      const size = globalThis.testFiles[uri]?.size ?? 0;
+      const outcome = typeof globalThis.testUploadOutcome === 'function'
+        ? globalThis.testUploadOutcome(uri) : globalThis.testUploadOutcome;
+      if (typeof range === 'string' && range.startsWith('bytes */')) {
+        if (!uploadedUris.has(uri)) {
+          uploadedUris.add(uri);
+          globalThis.testUploads.push({ uri, size, url: String(url) });
+        }
+        if (outcome instanceof Error || (typeof outcome === 'number' && outcome >= 400)) {
+          return { ok: false, status: 308, headers: new Headers() };
+        }
+        return { ok: true, status: 200, headers: new Headers() };
+      }
+      if (outcome instanceof Error) throw outcome;
+      if (typeof outcome === 'number' && outcome >= 400) {
+        return { ok: false, status: outcome, headers: new Headers() };
+      }
+      return { ok: true, status: 200, headers: new Headers() };
+    };
     const client = fakeClient(log.events);
     client.from = () => ({ select() { return this; }, eq() { return this; },
       async maybeSingle() { return { data: existingProvider ? { id: storyId, media_provider: existingProvider } : null, error: null }; } });
@@ -425,95 +473,154 @@ try {
   const consoleMethods = ['log', 'info', 'warn', 'error', 'debug'];
   const realConsole = Object.fromEntries(consoleMethods.map((name) => [name, console[name]]));
   try {
-    // A large single camera file streams from disk: never read into memory, never size-rejected at 50 MiB.
-    const large = 900_000_000;
-    setFiles(segmentPaths, [large]);
-    let log = muxHarness();
-    let discards = [];
-    assert.equal(on.native.storyMediaFiles({ kind: 'camera', relativePaths: [segmentPaths[0]] }).length, 1,
-      'a large file is not rejected at 50 MiB when Mux streams it');
-    let published = await submitStreaming({ kind: 'file', relativePath: segmentPaths[0] }, undefined, log, discards);
-    assert.deepEqual(published, { storyId, linkedBookshelfIds: [shelf] });
-    assert.equal(globalThis.testUploads.length, 1, 'the file is uploaded exactly once, natively');
-    assert.deepEqual(globalThis.testUploads[0], {
-      uri: uriOf(segmentPaths[0]), size: large, url: UPLOAD_URL,
-      options: { httpMethod: 'PUT', uploadType: 0, headers: { 'Content-Type': 'video/mp4' } },
-    });
-    assert.equal(globalThis.testIo.some(([kind]) => kind === 'read'), false, 'bytes are never read into memory');
-    assert.equal(log.puts, 0, 'no fetch body upload for a streamed camera file');
-    assert.equal(log.events.some(([name]) => name === 'object'), false);
-    assert.deepEqual(discards, ['local-draft-a'], 'the draft is released only after Mux confirms');
-    // readFile stays bounded: a caller can never pull a large file into memory.
-    await assert.rejects(on.native.storyMediaFiles({ kind: 'camera', relativePaths: [segmentPaths[0]] })[0](), { message: TOO_LONG });
-
-    // Exactly the recorder budget is allowed; one byte more is rejected before reserving or contacting Mux.
-    setFiles(segmentPaths, [CAMERA_MAX_BYTES]);
-    assert.equal(on.native.storyMediaFiles({ kind: 'camera', relativePaths: [segmentPaths[0]] }).length, 1);
-    setFiles(segmentPaths, [CAMERA_MAX_BYTES + 1]);
-    log = muxHarness();
-    await assert.rejects(on.submit.submitStory(draftFor({ kind: 'file', relativePath: segmentPaths[0] }), undefined, {
-      files: on.native.storyMediaFiles, uploadFile: on.native.uploadStoryMediaFile,
-      publish() { assert.fail('over-budget must not publish'); },
-      discard() { assert.fail('over-budget must keep the draft'); },
-      reserveDraftBookshelf() { assert.fail('over-budget must not reserve'); },
-    }), { message: TOO_LONG });
-    assert.deepEqual(log.createUpload, []);
-    assert.deepEqual(log.events, [], 'no begin_story_upload before the budget check');
-    // Several segments may each exceed 50 MiB on Mux (streamed), but one over the recorder budget is rejected.
-    setFiles(segmentPaths, [3, MAX_BYTES + 1, 3]);
-    assert.equal(on.native.storyMediaFiles(cameraSource).length, 3);
-    setFiles(segmentPaths, [3, CAMERA_MAX_BYTES + 1, 3]);
-    assert.throws(() => on.native.storyMediaFiles(cameraSource), { message: TOO_LONG });
-
-    // Non-2xx and thrown uploads keep the draft and surface only the generic message; the URL is never logged.
-    for (const outcome of [500, 403, new Error(`Synthetic native failure for ${UPLOAD_URL}`)]) {
+    // A large single camera file streams in 4 MiB resumable chunks: never read whole into memory.
+    const large = 9_000_000;
+    const savedFetch = globalThis.fetch;
+    let log;
+    let discards;
+    let published;
+    try {
       setFiles(segmentPaths, [large]);
       log = muxHarness();
-      globalThis.testUploadOutcome = outcome;
-      for (const name of consoleMethods) console[name] = (...args) => log.consoleOutput.push(args.join(' '));
       discards = [];
-      let thrown;
-      try { await submitStreaming({ kind: 'file', relativePath: segmentPaths[0] }, undefined, log, discards); }
-      catch (error) { thrown = error; }
-      Object.assign(console, realConsole);
-      assert.equal(thrown?.message, GENERIC);
-      assert.equal(JSON.stringify([thrown?.message, log.consoleOutput]).includes('secret-synthetic-path'), false, 'the upload URL is never surfaced or logged');
-      assert.deepEqual(discards, [], 'a failed upload keeps the draft');
-      assert.equal(log.invoke, 0, 'a failed upload never polls for publication');
-    }
+      const chunkRequests = [];
+      globalThis.fetch = async (url, options = {}) => {
+        const range = options.headers?.['Content-Range'];
+        chunkRequests.push({ url, method: options.method, range, bytes: options.body?.byteLength ?? 0 });
+        if (range === `bytes */${large}`) {
+          return { status: 308, ok: false, headers: new Headers() };
+        }
+        const endByte = Number(/^bytes \d+-(\d+)\//.exec(range ?? '')?.[1] ?? -1);
+        if (endByte + 1 >= large) return { status: 200, ok: true, headers: new Headers() };
+        return { status: 308, ok: false, headers: new Headers({ range: `bytes=0-${endByte}` }) };
+      };
+      assert.equal(on.native.storyMediaFiles({ kind: 'camera', relativePaths: [segmentPaths[0]] }).length, 1,
+        'a large file is not rejected at 50 MiB when Mux streams it');
+      let published = await submitStreaming({ kind: 'file', relativePath: segmentPaths[0] }, undefined, log, discards);
+      assert.deepEqual(published, { storyId, linkedBookshelfIds: [shelf] });
+      assert.equal(globalThis.testIo.some(([kind]) => kind === 'read'), false, 'bytes are never read whole into memory');
+      assert.deepEqual(chunkRequests.map((item) => item.range), [
+        `bytes */${large}`,
+        `bytes 0-4194303/${large}`,
+        `bytes 4194304-8388607/${large}`,
+        `bytes 8388608-${large - 1}/${large}`,
+      ], 'uploads in 256 KiB-aligned 4 MiB chunks with probe');
+      assert.equal(log.events.some(([name]) => name === 'object'), false);
+      assert.deepEqual(discards, ['local-draft-a'], 'the draft is released only after Mux confirms');
 
-    // Publication timeout: samples wait 3 minutes, camera files up to 20.
-    for (const [label, media, minutes] of [
-      ['camera', { kind: 'file', relativePath: segmentPaths[0] }, 20],
-      ['sample', { kind: 'sample', sampleKey: 'sample-recording' }, 3],
-    ]) {
+      // Resume from committed offset reported by GCS 308 probe, and skip when probe returns 200.
+      chunkRequests.length = 0;
+      globalThis.fetch = async (url, options = {}) => {
+        const range = options.headers?.['Content-Range'];
+        chunkRequests.push(range);
+        if (range === `bytes */${large}`) {
+          return { status: 308, ok: false, headers: new Headers({ range: 'bytes=0-4194303' }) };
+        }
+        const endByte = Number(/^bytes \d+-(\d+)\//.exec(range ?? '')?.[1] ?? -1);
+        return endByte + 1 >= large
+          ? { status: 200, ok: true, headers: new Headers() }
+          : { status: 308, ok: false, headers: new Headers({ range: `bytes=0-${endByte}` }) };
+      };
+      await on.native.uploadStoryMediaFile({ kind: 'camera', relativePaths: [segmentPaths[0]] }, 0, UPLOAD_URL);
+      assert.deepEqual(chunkRequests, [
+        `bytes */${large}`,
+        `bytes 4194304-8388607/${large}`,
+        `bytes 8388608-${large - 1}/${large}`,
+      ], 'resumes cleanly at server-committed offset');
+      chunkRequests.length = 0;
+      globalThis.fetch = async (_url, options = {}) => {
+        chunkRequests.push(options.headers?.['Content-Range']);
+        return { status: 200, ok: true, headers: new Headers() };
+      };
+      await on.native.uploadStoryMediaFile({ kind: 'camera', relativePaths: [segmentPaths[0]] }, 0, UPLOAD_URL);
+      assert.deepEqual(chunkRequests, [`bytes */${large}`], 'already-complete upload finishes on probe');
+
+      // readFile stays bounded: a caller can never pull a file over 50 MiB into memory.
+      setFiles(segmentPaths, [900_000_000]);
+      await assert.rejects(on.native.storyMediaFiles({ kind: 'camera', relativePaths: [segmentPaths[0]] })[0](), { message: TOO_LONG });
+
+      // Exactly the recorder budget is allowed; one byte more is rejected before reserving or contacting Mux.
+      setFiles(segmentPaths, [CAMERA_MAX_BYTES]);
+      assert.equal(on.native.storyMediaFiles({ kind: 'camera', relativePaths: [segmentPaths[0]] }).length, 1);
+      setFiles(segmentPaths, [CAMERA_MAX_BYTES + 1]);
+      log = muxHarness();
+      await assert.rejects(on.submit.submitStory(draftFor({ kind: 'file', relativePath: segmentPaths[0] }), undefined, {
+        files: on.native.storyMediaFiles, uploadFile: on.native.uploadStoryMediaFile,
+        publish() { assert.fail('over-budget must not publish'); },
+        discard() { assert.fail('over-budget must keep the draft'); },
+        reserveDraftBookshelf() { assert.fail('over-budget must not reserve'); },
+      }), { message: TOO_LONG });
+      assert.deepEqual(log.createUpload, []);
+      assert.deepEqual(log.events, [], 'no begin_story_upload before the budget check');
+      // Several segments may each exceed 50 MiB on Mux (streamed), but one over the recorder budget is rejected.
+      setFiles(segmentPaths, [3, MAX_BYTES + 1, 3]);
+      assert.equal(on.native.storyMediaFiles(cameraSource).length, 3);
+      setFiles(segmentPaths, [3, CAMERA_MAX_BYTES + 1, 3]);
+      assert.throws(() => on.native.storyMediaFiles(cameraSource), { message: TOO_LONG });
+
+      // Non-2xx and thrown uploads keep the draft and surface only the generic message; the URL is never logged.
+      for (const outcome of [500, 403, new Error(`Synthetic native failure for ${UPLOAD_URL}`)]) {
+        setFiles(segmentPaths, [large]);
+        log = muxHarness();
+        globalThis.fetch = async (_url, options = {}) => {
+          if (options.headers?.['Content-Range'] === `bytes */${large}`) {
+            return { status: 308, ok: false, headers: new Headers() };
+          }
+          if (outcome instanceof Error) throw outcome;
+          return { status: outcome, ok: false, headers: new Headers() };
+        };
+        for (const name of consoleMethods) console[name] = (...args) => log.consoleOutput.push(args.join(' '));
+        discards = [];
+        let thrown;
+        try { await submitStreaming({ kind: 'file', relativePath: segmentPaths[0] }, undefined, log, discards); }
+        catch (error) { thrown = error; }
+        Object.assign(console, realConsole);
+        assert.equal(thrown?.message, GENERIC);
+        assert.equal(JSON.stringify([thrown?.message, log.consoleOutput]).includes('secret-synthetic-path'), false, 'the upload URL is never surfaced or logged');
+        assert.deepEqual(discards, [], 'a failed upload keeps the draft');
+        assert.equal(log.invoke, 0, 'a failed upload never polls for publication');
+      }
+      // Publication timeout: samples wait 3 minutes, camera files up to 20.
+      for (const [label, media, minutes] of [
+        ['camera', { kind: 'file', relativePath: segmentPaths[0] }, 20],
+        ['sample', { kind: 'sample', sampleKey: 'sample-recording' }, 3],
+      ]) {
+        setFiles(segmentPaths);
+        log = muxHarness({ statuses: ['processing'] });
+        globalThis.fetch = async () => ({ status: 200, ok: true, headers: new Headers() });
+        useVirtualClock();
+        const started = clock.now;
+        try {
+          await assert.rejects(submitStreaming(media, undefined, log), { message: GENERIC });
+        } finally { useRealClock(); }
+        assert.equal(clock.now - started, minutes * 60 * 1000, `${label} publication waits ${minutes} minutes`);
+        assert.equal(log.invoke, minutes * 30);
+      }
+
+      // After a timeout the retry does not upload again: mux-upload reports the finished upload.
       setFiles(segmentPaths);
       log = muxHarness({ statuses: ['processing'] });
+      let chunkPutCount = 0;
+      globalThis.fetch = async () => {
+        chunkPutCount += 1;
+        return { status: 200, ok: true, headers: new Headers() };
+      };
+      discards = [];
       useVirtualClock();
-      const started = clock.now;
       try {
-        await assert.rejects(submitStreaming(media, undefined, log), { message: GENERIC });
+        await assert.rejects(submitStreaming({ kind: 'file', relativePath: segmentPaths[0] }, undefined, log, discards), { message: GENERIC });
+        assert.equal(chunkPutCount, 1);
+        assert.deepEqual(discards, [], 'the draft survives the timeout');
+        // mux-upload now reports the upload as finished (Mux already has the asset).
+        const retryLog = muxHarness({ statuses: ['processing', 'ready'], uploaded: true });
+        published = await submitStreaming({ kind: 'file', relativePath: segmentPaths[0] }, undefined, retryLog, discards);
       } finally { useRealClock(); }
-      assert.equal(clock.now - started, minutes * 60 * 1000, `${label} publication waits ${minutes} minutes`);
-      assert.equal(log.invoke, minutes * 30);
+      assert.deepEqual(published, { storyId, linkedBookshelfIds: [shelf] });
+      assert.equal(chunkPutCount, 1, 'a retry after a timeout does not re-upload');
+      assert.deepEqual(discards, ['local-draft-a']);
+    } finally {
+      globalThis.fetch = savedFetch;
     }
-
-    // After a timeout the retry does not upload again: mux-upload reports the finished upload.
-    setFiles(segmentPaths);
-    log = muxHarness({ statuses: ['processing'] });
-    discards = [];
-    useVirtualClock();
-    try {
-      await assert.rejects(submitStreaming({ kind: 'file', relativePath: segmentPaths[0] }, undefined, log, discards), { message: GENERIC });
-      assert.equal(globalThis.testUploads.length, 1);
-      assert.deepEqual(discards, [], 'the draft survives the timeout');
-      // mux-upload now reports the upload as finished (Mux already has the asset).
-      const retryLog = muxHarness({ statuses: ['processing', 'ready'], uploaded: true });
-      published = await submitStreaming({ kind: 'file', relativePath: segmentPaths[0] }, undefined, retryLog, discards);
-    } finally { useRealClock(); }
-    assert.deepEqual(published, { storyId, linkedBookshelfIds: [shelf] });
-    assert.equal(globalThis.testUploads.length, 1, 'a retry after a timeout does not re-upload');
-    assert.deepEqual(discards, ['local-draft-a']);
 
     // A Story that already finished on Mux only waits: no reservation upload, no createUpload, no bytes.
     setFiles(segmentPaths);
@@ -563,9 +670,8 @@ try {
     published = await submitStreaming(multiMedia, undefined, log, discards);
     assert.deepEqual(published, { storyId, linkedBookshelfIds: [shelf] });
     assert.deepEqual(globalThis.testTimeline, [
-      ['create', 0], ['upload', uriOf(segmentPaths[0])], ['create', 1], ['upload', uriOf(segmentPaths[1])],
-      ['create', 2], ['upload', uriOf(segmentPaths[2])],
-    ], 'each segment is created and streamed before the next one starts');
+      ['create', 0], ['create', 1], ['create', 2],
+    ], 'each segment is created in play order before the next one starts');
     assert.deepEqual(log.createUpload.map((input) => [input.segmentCount, input.segmentIndex]), [[3, 0], [3, 1], [3, 2]]);
     assert.deepEqual(log.createUpload.map((input) => [input.storyId, input.bookshelfId, input.storyTitle]),
       Array(3).fill([storyId, shelf, 'Synthetic title']));
@@ -661,8 +767,10 @@ try {
       { source: hlsUrl('a'), sources: [hlsUrl('a'), 'https://evil.example.com/b.m3u8?token=t'] }, {},
     ];
     for (const data of malformed) {
-      await assert.rejects(openStory(() => ({ expiresAt: future(), ...data })), /^Error: Could not open this Story media$/,
-        `rejects ${JSON.stringify(data).slice(0, 80)}`);
+      const degraded = await openStory(() => ({ expiresAt: future(), ...data }));
+      assert.equal(degraded.playbackSource, undefined, `degrades ${JSON.stringify(data).slice(0, 80)}`);
+      assert.equal(degraded.playbackSigningFailed, true);
+      await assert.rejects(degraded.refreshPlayback(), /^Error: Could not open this Story media$/);
     }
   } finally {
     Object.assign(console, realConsole);

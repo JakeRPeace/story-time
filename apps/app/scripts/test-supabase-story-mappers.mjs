@@ -521,7 +521,10 @@ try {
   signingError = true;
   await assert.rejects(playable.refreshPlayback(), /^Error: Could not open this Story media$/,
     'retry signing rechecks current Storage access and hides vendor errors');
-  await assert.rejects(supabaseStoryRepository.getStory(signedStoryId, reader), /^Error: Could not open this Story media$/);
+  const degraded = await supabaseStoryRepository.getStory(signedStoryId, reader);
+  assert.equal(degraded?.playbackSource, undefined);
+  assert.equal(degraded?.playbackSigningFailed, true);
+  assert.equal(typeof degraded?.refreshPlayback, 'function');
 
   process.env.EXPO_PUBLIC_MUX_UPLOAD = 'on';
   const muxCalls = [];

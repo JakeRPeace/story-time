@@ -25,6 +25,7 @@ import {
   toggleBookshelfSelection,
 } from '@/components/record/bookshelf-picker-state';
 import { ThemedText } from '@/components/themed-text';
+import { ProfileSetupCard } from '@/components/parent-setup/profile-setup-card';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
 import { APP_NAME } from '@/constants/brand';
@@ -86,7 +87,7 @@ function fromDraftStorySelection(selection: DraftStorySelection): RecordingSelec
 export default function RecordScreen() {
   const insets = useSafeAreaInsets();
   const { repository, hydrated, getActiveDraft, listRecoveredRecordings, pendingTake, pendingTakeWriteFailed, retryPendingTake, discardPendingTake, needsCheck } = useAppStories();
-  const { session } = useAuth();
+  const { session, provider: authProvider } = useAuth();
   const viewer = useMemo(() => resolveStoryViewer(session), [session]);
   const reader = viewer ? session?.identity : undefined;
   const { bookshelfId: requestedBookshelfId, type: storyTypeParam, draftId } = useLocalSearchParams<{ bookshelfId?: string | string[]; type?: StoryType; draftId?: string }>();
@@ -263,6 +264,11 @@ export default function RecordScreen() {
     }
   }
 
+  const selectionLocked = Boolean(
+    draft?.reservedBookshelfId &&
+    process.env.EXPO_PUBLIC_STORY_REPOSITORY !== 'local' &&
+    process.env.EXPO_PUBLIC_MUX_UPLOAD === 'on',
+  );
   const review = draft?.media ? (
     <>
       <DraftReview
@@ -270,6 +276,7 @@ export default function RecordScreen() {
         listenerName={selectedBookshelfIds.length === 1 ? bookshelfOptions.find((shelf) => shelf.id === selectedBookshelfIds[0])?.childName : undefined}
         title={title}
         onChangeTitle={(value) => {
+          if (selectionLocked) return;
           setDraftTitle({ draftId: draft.id, value });
           setError(false);
           if (reader) {
@@ -281,16 +288,20 @@ export default function RecordScreen() {
           }
         }}
         note={note}
-        onChangeNote={(value) => setDraftNote({ draftId: draft.id, value })}
-        busy={busy}
+        onChangeNote={(value) => {
+          if (selectionLocked) return;
+          setDraftNote({ draftId: draft.id, value });
+        }}
+        busy={busy || selectionLocked}
       />
       {shouldShowBookshelfPicker(bookshelfOptions) && (
         <BookshelfPicker
           bookshelves={bookshelfOptions}
           selectedBookshelfIds={selectedBookshelfIds}
           reservedBookshelfId={draft.reservedBookshelfId}
-          disabled={busy}
+          disabled={busy || selectionLocked}
           onToggle={(bookshelfId) => {
+            if (selectionLocked) return;
             const next = toggleBookshelfSelection(
               selectedBookshelfIds,
               bookshelfId,
@@ -308,6 +319,11 @@ export default function RecordScreen() {
             });
           }}
         />
+      )}
+      {selectionLocked && (
+        <ThemedText type="small" themeColor="textSecondary">
+          Title, note, and Bookshelves can be edited after this Story finishes adding.
+        </ThemedText>
       )}
       <ThemedText type={interruptedReview ? 'subtitle' : 'default'}>
         {interruptedReview
@@ -462,6 +478,25 @@ export default function RecordScreen() {
       })}
     />
   ) : null;
+
+  if (authProvider === 'supabase' && session && session.identity.profileComplete === false) {
+    return (
+      <SafeAreaView style={styles.screen} edges={['left', 'right']}>
+        <PaperWash />
+        <ScrollView
+          style={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom) },
+          ]}>
+          <View style={styles.inner}>
+            <ProfileSetupCard userId={session.identity.id} />
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.screen} edges={['left', 'right']}>

@@ -200,6 +200,10 @@ const story = { id: 'synthetic-story', readerId: 'owning-reader' };
         '@/auth/story-viewer': { resolveStoryViewer: session => session?.identity ?? null },
         '@/data': {
           STORY_NOTE_MAX_LENGTH: 280, STORY_TITLE_MAX_LENGTH: 60,
+          familyRepository: { shareStories: async () => 1 },
+          invalidateLibraryRemoteCache: () => {},
+          normalizeStoryTitleInput: (value) => Array.from(value).slice(0, 60).join(''),
+          shareStoryToBookshelf: async () => {},
           storiesForChild: (childName) => childName ? `Stories for ${childName}` : 'Stories for this child',
           useAppStories: () => ({ repository: activeRepository, hydrated: activeHydrated, loadError: activeLoadError,
             retryLoad: async () => {}, hosted: activeMode === 'hosted' }),
@@ -219,6 +223,7 @@ const story = { id: 'synthetic-story', readerId: 'owning-reader' };
           EMPTY_SEEN_STORIES: {},
           countNewStoriesForViewer: () => 0,
           getCachedSeenStoryIds: () => ({}),
+          getCachedSeenWatermark: () => undefined,
           isStoryNewForViewer: () => false,
           loadSeenStoryIds: async () => ({}),
           markStorySeen: async () => ({}),
@@ -310,8 +315,10 @@ const story = { id: 'synthetic-story', readerId: 'owning-reader' };
           activeSlots = []; activeRefs = []; effects = []; focusEffects = [];
           librarySlots = [];
           nodes = walk(renderLibrary());
-          assert.ok(nodes.some(node => node.props?.children === 'Recently Deleted'), `${mode}: first load shows the section heading`);
-          assert.ok(findPressable(nodes, 'library-recently-deleted-loading'), `${mode}: first load shows loading before the focus request`);
+          assert.equal(nodes.some(node => node.props?.children === 'Recently Deleted'), false,
+            `${mode}: first load hides empty Recently Deleted section without flashing Loading`);
+          assert.equal(findPressable(nodes, 'library-recently-deleted-loading'), undefined,
+            `${mode}: no empty-state Loading flash before focus request resolves`);
           runLibraryFocus();
           await tick();
           nodes = walk(renderLibrary());

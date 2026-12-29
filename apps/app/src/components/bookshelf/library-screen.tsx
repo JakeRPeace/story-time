@@ -1,6 +1,7 @@
 import { Link, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/auth-provider';
@@ -18,11 +19,11 @@ import { BookplateCard } from '@/components/ui/bookplate-card';
 import { GentleFloat, MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
-import { BookshelfMaxWidth, FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
+import { BookshelfMaxWidth, FontStyle, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { useAppStories } from '@/data';
 import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
 import { reportClientFailure } from '@/data/client-failure-reporting';
-import { countNewStoriesForViewer, EMPTY_SEEN_STORIES, getCachedSeenStoryIds, loadSeenStoryIds } from '@/data/story-seen-state';
+import { countNewStoriesForViewer, EMPTY_SEEN_STORIES, getCachedSeenStoryIds, getCachedSeenWatermark, loadSeenStoryIds } from '@/data/story-seen-state';
 import type { BookshelfSummary, DeletedStorySummary } from '@/data/story-repository';
 import type { FamilyAvatarKey } from '@/domain/family-setup';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
@@ -45,6 +46,7 @@ export function LibraryScreen() {
   const [deletedLoading, setDeletedLoading] = useState(false);
   const [deletedNow, setDeletedNow] = useState(() => Date.now());
   const [seenStories, setSeenStories] = useState<Readonly<Record<string, true>>>(EMPTY_SEEN_STORIES);
+  const [seenLoadedFor, setSeenLoadedFor] = useState<string>('');
   const deletedRequest = useRef(0);
   // Hosted SWR rebuilds `repository` after each remote snapshot; keep methods stable so
   // focus refresh does not re-fire and consume one-shot deleted-list failure mocks.
@@ -53,7 +55,6 @@ export function LibraryScreen() {
   const [restoringId, setRestoringId] = useState<string>();
   const deletedStories = deletedStoriesState.viewerId === viewer?.id ? deletedStoriesState.rows : [];
   const deletedError = deletedErrorState.viewerId === viewer?.id ? deletedErrorState.message : '';
-  const deletedLoaded = !!viewer && (deletedStoriesState.viewerId === viewer.id || deletedErrorState.viewerId === viewer.id);
   const refreshDeletedStories = useCallback(async (preserveError = false) => {
     const request = ++deletedRequest.current;
     if (!viewer) return;
@@ -81,8 +82,13 @@ export function LibraryScreen() {
     let active = true;
     setSeenStories(getCachedSeenStoryIds(viewer.id));
     void loadSeenStoryIds(viewer.id).then((ids) => {
-      if (active) setSeenStories(ids);
-    }).catch(() => {});
+      if (active) {
+        setSeenStories(ids);
+        setSeenLoadedFor(viewer.id);
+      }
+    }).catch(() => {
+      if (active) setSeenLoadedFor(viewer.id);
+    });
     void refreshDeletedStories();
     return () => {
       active = false;
@@ -95,7 +101,11 @@ export function LibraryScreen() {
     setRestoringId(story.id);
     setDeletedErrorState({ viewerId: viewer.id, message: '' });
     try {
-      await repository.restoreDeletedStory(story.id, viewer);
+      if (story.kind === 'unlinked' && story.bookshelfId) {
+        await repository.restoreStory(story.id, viewer, story.bookshelfId);
+      } else {
+        await repository.restoreDeletedStory(story.id, viewer);
+      }
       await refreshDeletedStories();
     } catch (error) {
       reportClientFailure({ source: 'library.remote', phase: 'restoreDeletedStory', error });
@@ -113,15 +123,20 @@ export function LibraryScreen() {
     }
   };
   const rowTestIds = deletedStoryTestIds(deletedStories.map((story) => story.id));
+  const seenLoaded = Boolean(viewer && seenLoadedFor === viewer.id);
+  const seenWatermark = seenLoaded && viewer ? getCachedSeenWatermark(viewer.id) : undefined;
   const newCountForShelf = (bookshelf: BookshelfSummary, canManage: boolean) =>
-    canManage && viewer && typeof repository.listStories === 'function'
-      ? countNewStoriesForViewer(repository.listStories(bookshelf.id, viewer), viewer.id, seenStories)
+    canManage && seenLoaded && viewer && typeof repository.listStories === 'function'
+      ? countNewStoriesForViewer(repository.listStories(bookshelf.id, viewer), viewer.id, seenStories, seenWatermark)
       : 0;
 
   return (
     <ThemedView style={styles.screen}>
       <PaperWash />
       <SafeAreaView style={styles.screenTransparent} edges={['left', 'right']}>
+        <KeyboardAvoidingView
+          style={styles.screenTransparent}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           style={styles.scroll}
@@ -265,12 +280,9 @@ export function LibraryScreen() {
                 />
               </View>
             )}
-            {viewer && (deletedLoading || !deletedLoaded || deletedStories.length > 0 || deletedError !== '') && (
+            {viewer && (deletedStories.length > 0 || deletedError !== '') && (
               <View style={styles.deletedSection}>
                 <ThemedText type="subtitle" accessibilityRole="header">Recently Deleted</ThemedText>
-                {(deletedLoading || !deletedLoaded) && (
-                  <ThemedText testID="library-recently-deleted-loading" themeColor="textSecondary">Loading…</ThemedText>
-                )}
                 {deletedError ? (
                   <NoticeBanner tone="error">
                     <ThemedText style={styles.errorText}>{deletedError}</ThemedText>
@@ -287,9 +299,12 @@ export function LibraryScreen() {
                   const days = Math.max(1, Math.ceil((Date.parse(story.restoreUntil) - deletedNow) / 86400000));
                   const daysLabel = `${days} ${days === 1 ? 'day' : 'days'} left`;
                   return (
-                    <BookplateCard key={story.id} tone="vellum" style={styles.deletedCard}>
+                    <BookplateCard key={`${story.kind ?? 'deleted'}:${story.bookshelfId ?? ''}:${story.id}`} tone="vellum" style={styles.deletedCard}>
                       <View style={styles.deletedCopy}>
                         <ThemedText type="cardTitle">{story.title}</ThemedText>
+                        {story.kind === 'unlinked' && story.bookshelfName ? (
+                          <ThemedText type="small" themeColor="textSecondary">{`Removed from ${story.bookshelfName}`}</ThemedText>
+                        ) : null}
                         <ThemedText type="small" themeColor="textSecondary">{daysLabel}</ThemedText>
                       </View>
                       <PlayerButton
@@ -315,6 +330,7 @@ export function LibraryScreen() {
             )}
           </View>
         </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </ThemedView>
   );
@@ -481,7 +497,7 @@ const styles = StyleSheet.create({
   sectionBlock: { gap: SpacingScale.md },
   sectionHeading: {
     color: Palette.muted,
-    fontFamily: FontFamily.bodyBold,
+    ...FontStyle.bodyBold,
     fontSize: 12,
     lineHeight: 16,
     letterSpacing: 0.9,

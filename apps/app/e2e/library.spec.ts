@@ -65,8 +65,11 @@ test('LIB-06: Bookshelf header shows the child name and selected tagline', { tag
   await expect(page.getByText('Stories from loved ones', { exact: true }).filter({ visible: true }).first()).toBeVisible();
 });
 
-test('LIB-06 (spec flagged item F7): signed-in unknown Bookshelf shows not-found', { tag: ['@LIB-06'] }, async () => {
-  test.fixme(true, "Vivi's PR: unknown Bookshelf while signed in should show not-found.");
+test('LIB-06 (spec flagged item F7): signed-in unknown Bookshelf shows not-found', { tag: ['@LIB-06'] }, async ({ loginAs, gotoApp, page }) => {
+  await loginAs('parent');
+  await gotoApp('/bookshelf/cccccccc-0000-4000-8000-000000000099');
+  await expect(page.getByRole('heading', { name: apos("We couldn't find this Bookshelf.") })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to Your Library' })).toBeVisible();
 });
 
 test('LIB-07: Parent sees the Readers entry as a link; Reader does not', { tag: ['@LIB-07'] }, async ({ page, loginAs, gotoApp }) => {
@@ -178,8 +181,44 @@ test('LIB-12: Reader empty Bookshelf offers its own Story action', { tag: ['@LIB
   await expect(page.getByRole('button', { name: 'Record a Story' }).first()).toBeVisible();
 });
 
-test('LIB-13: hosted Parent restore timing and local restore error', { tag: ['@LIB-13'] }, async () => {
-  test.fixme(true, 'Awaiting Jake: restore is offered only immediately after removal despite the 30-day copy, and restore errors in local mode.');
+test('LIB-13: hosted Parent restore timing and local restore error', { tag: ['@LIB-13'] }, async ({ mock, page, loginAs, gotoApp }) => {
+  const startTime = new Date('2026-11-01T12:00:00.000Z');
+  const day = 24 * 60 * 60 * 1000;
+  const storyId = 'eeeeeeee-0000-4000-8000-000000000138';
+  const title = 'Unlinked Synthetic Story';
+  mock.nowMs = startTime.getTime();
+  mock.stories = [{
+    id: storyId,
+    bookshelf_id: SHELF_ID,
+    created_by: 'bbbbbbbb-0000-4000-8000-000000000002',
+    story_type: 'personal',
+    title,
+    author: null,
+    prompt: null,
+    created_at: '2026-09-03T12:00:00.000Z',
+  }];
+  await page.clock.install({ time: startTime });
+  await loginAs('parent');
+  await gotoApp(`/bookshelf/${SHELF_ID}`);
+  await page.getByText(title, { exact: true }).click();
+  await page.getByTestId('remove-story').click();
+  await gotoApp('/');
+  await expect(page.getByText('Recently Deleted', { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByText(title, { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByText(apos("Removed from Test Child A's Bookshelf"), { exact: true })).toBeVisible();
+  await expect(page.getByText('30 days left', { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await page.getByTestId(`library-recently-deleted-restore-${storyId}`).click();
+  await expect(page.getByText('Recently Deleted', { exact: true }).filter({ visible: true })).toHaveCount(0);
+  await gotoApp(`/bookshelf/${SHELF_ID}`);
+  await expect(page.getByText(title, { exact: true })).toBeVisible();
+
+  await page.getByText(title, { exact: true }).click();
+  await page.getByTestId('remove-story').click();
+  const afterCutoff = startTime.getTime() + 30 * day + 60_000;
+  mock.nowMs = afterCutoff;
+  await page.clock.setSystemTime(new Date(afterCutoff));
+  await gotoApp('/');
+  await expect(page.getByText('Recently Deleted', { exact: true }).filter({ visible: true })).toHaveCount(0);
 });
 
 test('LIB-13: owner Parent gets Delete for their own Story', { tag: ['@LIB-13'] }, async ({ mock, page, loginAs, gotoApp }) => {
@@ -257,8 +296,44 @@ test('LIB-14: Reader Recently Deleted list and restore', { tag: ['@LIB-14'] }, a
   await expect(page.getByText(title, { exact: true })).toBeVisible();
 });
 
-test('LIB-14a: hosted Reader restore timing after deletion', { tag: ['@LIB-14a'] }, async () => {
-  test.fixme(true, 'Post-#79 follow-up: the hosted 30-day restore cutoff still needs a clocked e2e assertion.');
+test('LIB-14a: hosted Reader restore timing after deletion', { tag: ['@LIB-14a'] }, async ({ mock, page, loginAs, gotoApp }) => {
+  const startTime = new Date('2026-11-01T12:00:00.000Z');
+  const day = 24 * 60 * 60 * 1000;
+  const storyId = 'eeeeeeee-0000-4000-8000-000000000141';
+  const title = 'Clocked Reader Synthetic Story';
+  mock.nowMs = startTime.getTime();
+  mock.stories = [{
+    id: storyId,
+    bookshelf_id: SHELF_ID,
+    created_by: 'bbbbbbbb-0000-4000-8000-000000000002',
+    story_type: 'personal',
+    title,
+    author: null,
+    prompt: null,
+    created_at: '2026-09-03T12:00:00.000Z',
+    media_paths: ['qa-synthetic.webm'],
+    media_provider: 'storage',
+  }];
+  await page.clock.install({ time: startTime });
+  await loginAs('reader');
+  await gotoApp(`/bookshelf/${SHELF_ID}`);
+  await page.getByText(title, { exact: true }).click();
+  await page.getByTestId('remove-story').click();
+  await page.getByTestId('story-delete-confirm-delete').click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByText('30 days left', { exact: true }).filter({ visible: true })).toHaveCount(1);
+
+  const day29 = startTime.getTime() + 29 * day + 60_000;
+  mock.nowMs = day29;
+  await page.clock.setSystemTime(new Date(day29));
+  await page.reload();
+  await expect(page.getByText('1 day left', { exact: true }).filter({ visible: true })).toHaveCount(1);
+
+  const day30 = startTime.getTime() + 30 * day + 60_000;
+  mock.nowMs = day30;
+  await page.clock.setSystemTime(new Date(day30));
+  await page.reload();
+  await expect(page.getByText('Recently Deleted', { exact: true }).filter({ visible: true })).toHaveCount(0);
 });
 
 test('LIB-15: Parent notification offers read and tap-through actions', { tag: ['@LIB-15'] }, async () => {

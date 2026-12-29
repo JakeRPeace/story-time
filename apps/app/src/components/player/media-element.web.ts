@@ -31,6 +31,23 @@ export function hasMediaError(container: unknown): boolean {
   );
 }
 
+/** True when a web .m3u8 source should be driven by hls.js instead of native <video src>. */
+export function usesManagedHlsOnWeb(source: unknown): boolean {
+  if (typeof source !== 'string' || !source.split('?', 1)[0].toLowerCase().endsWith('.m3u8')) {
+    return false;
+  }
+  if (typeof window === 'undefined' || typeof document === 'undefined') return true;
+  if ('ManagedMediaSource' in window) {
+    try {
+      const video = document.createElement('video');
+      if (video.canPlayType('application/vnd.apple.mpegurl')) return false;
+    } catch {
+      // Fall through to managed hls.js.
+    }
+  }
+  return true;
+}
+
 /** Attach hls.js on MSE browsers; Safari can keep using its native HLS path. */
 export function attachHlsSource(container: unknown, source: unknown): () => void {
   const video = videoIn(container);

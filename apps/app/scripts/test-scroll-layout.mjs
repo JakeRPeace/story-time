@@ -12,6 +12,10 @@ const screenFiles = [
   'src/components/record/draft-review.tsx',
   'src/components/record/permission-gate.tsx',
   'src/components/bookshelf/empty-bookshelf.tsx',
+  'src/components/settings/parent-settings-screen.tsx',
+  'src/components/settings/child-settings-screen.tsx',
+  'src/components/readers/readers-ui.tsx',
+  'src/app/auth/callback.tsx',
 ];
 
 const { addSafeAreaInset } = loadTsModule('@/lib/safe-area-content');

@@ -6,8 +6,9 @@ import { ThemedText } from '@/components/themed-text';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { FamilyAvatarChoice } from '@/components/parent-setup/family-avatar-choice';
 import { NoticeBanner } from '@/components/ui/notice-banner';
-import { FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
+import { FontFamily, FontStyle, Palette, SpacingScale, Tactile } from '@/constants/theme';
 import { familyRepository } from '@/data';
+import { invalidateLibraryRemoteCache } from '@/data';
 import { isValidFamilyName, normalizeFamilyName } from '@/domain/family-setup';
 import type { FamilyAvatarKey } from '@/domain/family-setup';
 
@@ -28,6 +29,7 @@ export function ProfileSetupCard({ userId }: { userId: string }) {
         displayName: cleanName,
         ...(avatarKey ? { avatarKey } : {}),
       });
+      invalidateLibraryRemoteCache();
       await refresh();
     } catch {
       setError(true);
@@ -87,7 +89,7 @@ const styles = StyleSheet.create({
   },
   heading: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold },
   field: { gap: SpacingScale.xs },
-  label: { fontFamily: FontFamily.bodySemiBold, color: Palette.inkStrong },
+  label: { ...FontStyle.bodySemiBold, color: Palette.inkStrong },
   input: {
     ...Tactile?.insetField,
     color: Palette.inkStrong,

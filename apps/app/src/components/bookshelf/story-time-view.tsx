@@ -99,7 +99,7 @@ function StoryTimeCard({
             {isNew ? (
               <View style={styles.newBadge}>
                 <View style={styles.newDot} />
-                <ThemedText type="smallBold" style={styles.newBadgeText}>New</ThemedText>
+                <ThemedText type="smallBold" maxFontSizeMultiplier={1.35} style={styles.newBadgeText}>New</ThemedText>
               </View>
             ) : null}
           </View>
@@ -248,7 +248,7 @@ function HoldToExitButton({ onExit }: { onExit: () => void }) {
           <View style={styles.padlockShackle} />
           <View style={styles.padlockBody} />
         </View>
-        <ThemedText type="smallBold" style={styles.lockText}>
+        <ThemedText type="smallBold" maxFontSizeMultiplier={1.35} style={styles.lockText}>
           {label}
         </ThemedText>
       </View>
@@ -364,6 +364,7 @@ const styles = StyleSheet.create({
   lockPill: {
     minHeight: 48,
     minWidth: 220,
+    maxWidth: '100%',
     borderRadius: Radii.pill,
     backgroundColor: 'rgba(249, 245, 236, 0.1)',
     borderWidth: 1,
@@ -372,6 +373,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: SpacingScale.lg,
+    paddingVertical: SpacingScale.sm,
     position: 'relative',
   },
   lockProgress: {

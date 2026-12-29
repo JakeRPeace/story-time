@@ -136,6 +136,7 @@ function fixture(options: {
           mux_upload_id: 'live-upload-id', mux_asset_id: 'live-asset-id' }]
         : options.liveUpload ? [options.liveUpload] : []);
     }
+    if (url.pathname === '/rest/v1/recordings') return jsonResponse([]);
     if (url.pathname === '/rest/v1/story_mux_segments') {
       assertEquals(headers.get('authorization'), 'Bearer ' + environment.SUPABASE_SERVICE_ROLE_KEY);
       assertEquals(url.searchParams.get('story_id'), 'eq.' + storyId);

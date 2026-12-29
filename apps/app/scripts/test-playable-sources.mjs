@@ -261,6 +261,7 @@ const { StoryPlayer } = loadTsModule('@/components/player/story-player', {
     '@/components/player/use-playable-sources': { usePlayableSources: sources => ({ sources, pending: false, failed: false, retry() {} }) },
     '@/components/player/media-element': {
       attachHlsSource(_container, source) { hlsAttachments.push(source); return () => {}; },
+      usesManagedHlsOnWeb: () => false,
       hasMediaError: () => false, setMediaFocusable() {}, async playMedia() {},
       async loadSourceAndPlay(_player, _container, source) { loadedSegments.push(source); },
     },
@@ -269,7 +270,7 @@ const { StoryPlayer } = loadTsModule('@/components/player/story-player', {
     '@/components/player/autoplay-intent': { consumeAutoplay: () => false, requestAutoplay() {} },
     '@/components/player/safe-playback-error-message': { safePlaybackErrorMessage: (m) => m || 'unknown' },
     '@/components/story-note': { StoryNote: 'StoryNote' },
-    '@/constants/theme': { FontFamily: {}, Palette: {}, Radii: {}, SpacingScale: {} },
+    '@/constants/theme': { FontFamily: {}, FontStyle: {}, Palette: {}, Radii: {}, SpacingScale: {} },
     '@/lib/haptics': { hapticLightImpact() {} },
   },
 });
@@ -402,10 +403,7 @@ try {
     clock += 1000;
     stageListeners.playToEnd();
     await flushMicrotasks();
-    const ready = segmentHarness.render(segmentProps);
-    assert.equal(loadedSegments.length, 0, 'the next segment waits for the re-signed source');
-    findElement(ready, node => node.props?.accessibilityLabel === 'Play Synthetic Story, read by Test Reader').props.onPress();
-    assert.deepEqual(loadedSegments, [refreshedUrls[1]], 'resuming after expiry starts at the next segment');
+    assert.deepEqual(loadedSegments, [refreshedUrls[1]], 'expired multi-segment continuation refreshes and resumes seamlessly at the next segment');
   } finally {
     segmentHarness.unmount();
     Date.now = originalNow;

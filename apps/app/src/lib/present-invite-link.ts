@@ -14,6 +14,7 @@ export async function presentInviteLink(
     webCopy?: (url: string) => Promise<void>;
     nativeShare?: (message: string) => Promise<{ action?: string; activityType?: string | null }>;
     sharedAction: string;
+    androidCanDetectDismissal?: boolean;
   },
 ): Promise<InviteShareOutcome> {
   if (deps.platform === 'web') {
@@ -32,12 +33,14 @@ export async function presentInviteLink(
     return 'dismissed';
   }
   const result = await deps.nativeShare?.(`${text}\n${url}`);
-  // Android Share.share resolves sharedAction immediately and leaves activityType
-  // empty, including when the sheet is dismissed. Only a chosen target
-  // (non-empty activityType) keeps the invite. Anything else is cancelled.
+  // When Android InviteShare is present, only a chosen target or copy keeps the invite.
+  // When plain Share.share is used as a fallback, Android cannot report dismissal, so
+  // keep the link rather than silently revoking a link the Parent already sent.
   if (deps.platform === 'android') {
-    if (result?.action === deps.sharedAction && result.activityType) return 'shared';
-    return 'dismissed';
+    if (result?.action !== deps.sharedAction) return 'dismissed';
+    if (result.activityType === 'copied') return 'copied';
+    if (result.activityType) return 'shared';
+    return deps.androidCanDetectDismissal ? 'dismissed' : 'shared';
   }
   return result?.action === deps.sharedAction ? 'shared' : 'dismissed';
 }

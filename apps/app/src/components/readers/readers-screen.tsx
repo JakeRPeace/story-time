@@ -132,7 +132,7 @@ export function ReadersScreen({
               label="Invite a Reader"
               variant="primary"
               onPress={onInvite}
-              disabled={!available}
+              disabled={!available || sharingLink}
               accessibilityHint="Invite someone by email to add Stories to this Bookshelf"
               testID="readers-invite"
             />
@@ -144,7 +144,7 @@ export function ReadersScreen({
                   setActionErrorCardId(undefined);
                   onShareLink();
                 }}
-                disabled={!available || sharingLink}
+                disabled={!available || sharingLink || loading}
                 busy={sharingLink}
                 accessibilityHint="Create a one-time invite link for this Bookshelf"
                 testID="readers-share-link"
@@ -198,6 +198,7 @@ export function ReadersScreen({
                 <ReaderActionButton
                   label="Remove Reader"
                   variant="destructive"
+                  disabled={loading || sharingLink}
                   onPress={() => setRemovalTarget(reader)}
                   accessibilityHint="Remove this Reader from this Bookshelf"
                   testID={`readers-row-active-action-${rowTestId(reader)}`}
@@ -208,8 +209,8 @@ export function ReadersScreen({
                       Remove {reader.displayName || reader.email}? They will immediately lose access to this Bookshelf and their past Stories here.
                     </ReaderNotice>
                     <View style={ui.actionRow}>
-                      <ReaderActionButton testID="readers-row-active-keep" label="Keep Reader" variant="outline" onPress={() => setRemovalTarget(null)} />
-                      <ReaderActionButton testID="readers-row-active-confirm-remove" label="Remove Reader" variant="destructive" onPress={() => {
+                      <ReaderActionButton testID="readers-row-active-keep" label="Keep Reader" variant="outline" disabled={loading || sharingLink} onPress={() => setRemovalTarget(null)} />
+                      <ReaderActionButton testID="readers-row-active-confirm-remove" label="Remove Reader" variant="destructive" disabled={loading || sharingLink} onPress={() => {
                         setRemovalTarget(null);
                         runReaderAction(reader, onRemove);
                       }} />
@@ -244,6 +245,7 @@ export function ReadersScreen({
                       <ReaderActionButton
                         label="Cancel invitation"
                         variant="destructive"
+                        disabled={loading || sharingLink}
                         onPress={() => setCancelTarget(invitation)}
                         testID={`readers-row-pending-action-${rowTestId(invitation)}`}
                       />
@@ -251,6 +253,7 @@ export function ReadersScreen({
                         <ReaderActionButton
                           label="Resend invitation"
                           variant="outline"
+                          disabled={loading || sharingLink}
                           onPress={() => runReaderAction(invitation, onResend)}
                           testID={`readers-row-pending-resend-${rowTestId(invitation)}`}
                         />
@@ -261,6 +264,7 @@ export function ReadersScreen({
                     <ReaderActionButton
                       label={invitation.status === 'removed' ? 'Invite again' : 'Send a new invitation'}
                       variant="outline"
+                      disabled={loading || sharingLink}
                       accessibilityHint="Opens Invite a Reader for this Bookshelf."
                       onPress={() => onInviteAgain(invitation)}
                       testID={`readers-row-${invitation.status}-action-${rowTestId(invitation)}`}
@@ -275,8 +279,8 @@ export function ReadersScreen({
                         : 'Cancel this invite link? No one will be able to use it.'}
                     </ReaderNotice>
                     <View style={ui.actionRow}>
-                      <ReaderActionButton testID="readers-row-pending-keep" label="Back" variant="outline" onPress={() => setCancelTarget(null)} />
-                      <ReaderActionButton testID="readers-row-pending-confirm-cancel" label="Confirm cancel" variant="destructive" onPress={() => {
+                      <ReaderActionButton testID="readers-row-pending-keep" label="Back" variant="outline" disabled={loading || sharingLink} onPress={() => setCancelTarget(null)} />
+                      <ReaderActionButton testID="readers-row-pending-confirm-cancel" label="Confirm cancel" variant="destructive" disabled={loading || sharingLink} onPress={() => {
                         setCancelTarget(null);
                         runReaderAction(invitation, onCancel);
                       }} />
@@ -301,14 +305,14 @@ function ReaderStatus({ reader }: { reader: ReaderInvitation }) {
     : reader.status === 'pending' ? 'Pending'
       : reader.status === 'expired' ? 'Expired'
         : reader.status === 'declined' ? 'Declined' : 'Removed';
-  const pillStyle = reader.status === 'expired' || reader.status === 'declined'
+  const pillToneStyle = reader.status === 'expired' || reader.status === 'declined'
     ? ui.expiredPill
     : reader.status === 'pending' ? ui.pendingPill
-      : reader.status === 'removed' ? ui.removedPill : ui.statusPill;
-  const pillTextStyle = reader.status === 'expired' || reader.status === 'declined'
+      : reader.status === 'removed' ? ui.removedPill : undefined;
+  const pillToneTextStyle = reader.status === 'expired' || reader.status === 'declined'
     ? ui.expiredPillText
     : reader.status === 'pending' ? ui.pendingPillText
-      : reader.status === 'removed' ? ui.removedPillText : ui.statusPillText;
+      : reader.status === 'removed' ? ui.removedPillText : undefined;
 
   return (
     <View style={ui.section}>
@@ -323,8 +327,8 @@ function ReaderStatus({ reader }: { reader: ReaderInvitation }) {
             {reader.displayName || reader.email || 'Invite link'}
           </ThemedText>
         </View>
-        <View style={pillStyle}>
-          <ThemedText style={pillTextStyle}>{statusLabel}</ThemedText>
+        <View style={[ui.statusPill, pillToneStyle]}>
+          <ThemedText style={[ui.statusPillText, pillToneTextStyle]}>{statusLabel}</ThemedText>
         </View>
       </View>
       <ThemedText style={ui.readerEmail}>{reader.email || 'One-time share link'}</ThemedText>

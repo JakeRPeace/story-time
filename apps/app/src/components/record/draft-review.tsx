@@ -1,7 +1,7 @@
 import { reportClientFailure } from '@/data/client-failure-reporting';
 import { useEvent, useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Keyboard, Platform, StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -24,11 +24,27 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
   const playbackSources = source === undefined ? [] : Array.isArray(source) ? source : [source];
   const { sources: resolvedSources, failed: sourceResolutionFailed, pending: sourceResolutionPending } = usePlayableSources(playbackSources);
   const sources = resolvedSources ?? [];
+  const sourceKey = sources.map((item) => String(item)).join('\n');
   const player = useVideoPlayer(resolvedSources?.[0] ?? null);
   const segmentIndexRef = useRef(0);
+  const endedRef = useRef(false);
+  useEffect(() => {
+    segmentIndexRef.current = 0;
+    endedRef.current = false;
+  }, [sourceKey]);
   const { status } = useEvent(player, 'statusChange', { status: player.status });
+  useEventListener(player, 'playingChange', ({ isPlaying }) => {
+    if (isPlaying && endedRef.current && sources.length > 1) {
+      endedRef.current = false;
+      segmentIndexRef.current = 0;
+      void player.replaceAsync(sources[0]).then(() => player.play()).catch((error) => reportClientFailure({ source: 'story.media', phase: 'draftPlayback', error }));
+    }
+  });
   useEventListener(player, 'playToEnd', () => {
-    if (segmentIndexRef.current + 1 >= sources.length) return;
+    if (segmentIndexRef.current + 1 >= sources.length) {
+      endedRef.current = true;
+      return;
+    }
     segmentIndexRef.current += 1;
     void player.replaceAsync(sources[segmentIndexRef.current]).then(() => player.play()).catch((error) => reportClientFailure({ source: 'story.media', phase: 'draftPlayback', error }));
   });

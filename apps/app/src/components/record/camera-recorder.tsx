@@ -1,6 +1,6 @@
 import { reportClientFailure } from '@/data/client-failure-reporting';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { AppState, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { CameraView, type CameraType } from 'expo-camera';
 import { File, Paths } from 'expo-file-system';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -226,7 +226,8 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'background' || !captureActiveRef.current) return;
+      const interrupted = state === 'background' || (Platform.OS === 'ios' && state === 'inactive');
+      if (!interrupted || !captureActiveRef.current) return;
       // A force-quit before the take becomes durable is still best effort.
       interruptedRef.current = true;
       requestStop('interrupted');

@@ -89,6 +89,28 @@ for (const nativePause of [false, true]) for (const event of ['background', 'per
   await session.close();
 }
 
+// On iOS, 'inactive' (incoming call / control center / lock transition) interrupts active recording.
+// On Android, 'inactive' does not falsely interrupt unless transitioning to 'background'.
+{
+  const iosSession = await setup({ platformOS: 'ios' });
+  await iosSession.start();
+  await iosSession.clock.advance(1000);
+  await iosSession.appState('inactive', true);
+  assert.deepEqual(iosSession.saved, [{ interrupted: true }], 'iOS inactive interrupts active recording');
+  assert.equal(iosSession.captures.length, 1);
+  assert.deepEqual(iosSession.bytes, ['synthetic-camera-segment-1']);
+  await iosSession.close();
+
+  const androidSession = await setup({ platformOS: 'android' });
+  await androidSession.start();
+  await androidSession.clock.advance(1000);
+  await androidSession.appState('inactive', false);
+  assert.deepEqual(androidSession.saved, [], 'Android inactive does not falsely interrupt recording');
+  await androidSession.background();
+  assert.deepEqual(androidSession.saved, [{ interrupted: true }], 'Android background interrupts recording');
+  await androidSession.close();
+}
+
 // A failed camera restart should open the saved part, including on a re-record.
 {
   const session = await setup({ reuse: true });

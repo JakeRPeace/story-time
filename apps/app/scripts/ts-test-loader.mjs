@@ -63,6 +63,7 @@ export const DEFAULT_STUBS = {
   'react-native': {
     AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     BackHandler: { addEventListener: () => ({ remove() {} }) },
+    KeyboardAvoidingView: 'KeyboardAvoidingView',
     Platform: { OS: 'web', select: (spec) => spec.web ?? spec.default },
     Pressable: 'Pressable',
     RefreshControl: 'RefreshControl',
@@ -105,6 +106,7 @@ export const DEFAULT_STUBS = {
     useLocalSearchParams: () => ({}),
     usePathname: () => '/',
   },
+  'expo-router/react-navigation': { useHeaderHeight: () => 56 },
   '@react-native-async-storage/async-storage': {},
   '@/components/navigation/header-back-button': { HeaderBackButton: 'HeaderBackButton' },
   '@/components/themed-text': { ThemedText: 'ThemedText' },
@@ -112,6 +114,7 @@ export const DEFAULT_STUBS = {
   '@/constants/theme': {
     BookshelfMaxWidth: 560,
     FontFamily: themeFont,
+    FontStyle: themeStyle,
     MaxContentWidth: 800,
     Palette: themeColor,
     Radii: themeNumber,

@@ -10,6 +10,7 @@ const { Text } = ReactNativeWeb;
 
 const theme = {
   FontFamily: { bodySemiBold: 'synthetic-body-semibold' },
+  FontStyle: { bodySemiBold: {} },
   Palette: {
     card: '#fffdf7', cardBorder: '#e4dac6', green: '#e2e9d9', leafLine: '#738765',
     muted: '#6c6757', paper: '#faf6eb', sageButton: '#566b4a',

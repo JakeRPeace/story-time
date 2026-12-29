@@ -5,7 +5,7 @@
 
 import '@/global.css';
 
-import { Platform, type ViewStyle } from 'react-native';
+import { Platform, type TextStyle, type ViewStyle } from 'react-native';
 
 export const Fonts = Platform.select({
   ios: {
@@ -350,6 +350,14 @@ export const FontFamily = {
   displaySemiBold: webFontFallback('Lora_600SemiBold', 'var(--font-display)'),
   displayItalic: webFontFallback('Lora_500Medium_Italic', 'var(--font-display)'),
 } as const;
+
+export const FontStyle = {
+  body: { fontFamily: FontFamily.body },
+  bodyMedium: { fontFamily: FontFamily.bodyMedium, fontWeight: '500' },
+  bodySemiBold: { fontFamily: FontFamily.bodySemiBold, fontWeight: '600' },
+  bodyBold: { fontFamily: FontFamily.bodyBold, fontWeight: '700' },
+  bodyItalic: { fontFamily: FontFamily.bodyItalic, fontStyle: 'italic' },
+} satisfies Record<string, TextStyle>;
 
 function webFontFallback(loadedFont: string, webFallback: string) {
   return Platform.select({ web: `${loadedFont}, ${webFallback}`, default: loadedFont }) ?? loadedFont;

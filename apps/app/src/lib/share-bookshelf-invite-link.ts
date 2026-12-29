@@ -7,7 +7,7 @@ import { withNativeDialog } from '@/data/native-dialog-state';
 import { readerInvitationRepository } from '@/data/reader-invitation-repository';
 import { presentInviteLink, type InviteShareOutcome } from '@/lib/present-invite-link';
 
-type InviteShareModule = { share(message: string): Promise<'shared' | 'dismissed'> };
+type InviteShareModule = { share(message: string): Promise<'shared' | 'copied' | 'dismissed'> };
 const inviteShare = requireOptionalNativeModule<InviteShareModule>('InviteShare');
 
 export type ShareBookshelfInviteLinkResult = {
@@ -30,11 +30,13 @@ export async function shareBookshelfInviteLink(bookshelfId: string): Promise<Sha
   try {
     outcome = await withNativeDialog(() => presentInviteLink(created.inviteUrl, text, {
       platform: Platform.OS,
+      androidCanDetectDismissal: Boolean(inviteShare),
       ...(webShare ? { webShare } : {}),
       ...(webCopy ? { webCopy } : {}),
       nativeShare: async (message) => {
         if (Platform.OS === 'android' && inviteShare) {
           const shared = await inviteShare.share(message);
+          if (shared === 'copied') return { action: Share.sharedAction, activityType: 'copied' };
           return shared === 'shared'
             ? { action: Share.sharedAction, activityType: 'chosen' }
             : { action: Share.dismissedAction };

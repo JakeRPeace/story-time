@@ -23,11 +23,19 @@ export async function onRequestPost({ request, env }: { request: Request; env: P
   }
   if (!/^[0-9a-f]{64}$/.test(token)) return invalid();
   try {
-    const response = await fetch(env.READER_INVITATION_PREVIEW_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token }),
-    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8_000);
+    let response: Response;
+    try {
+      response = await fetch(env.READER_INVITATION_PREVIEW_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token }),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
     if (!response.ok) return unavailable();
     const payload = await response.json();
     return new Response(JSON.stringify({ valid: payload?.valid === true }), { status: 200, headers });

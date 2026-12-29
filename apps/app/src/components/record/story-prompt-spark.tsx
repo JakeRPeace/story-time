@@ -5,7 +5,7 @@ import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { StoryReveal } from '@/components/ui/motion';
-import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
+import { FontFamily, FontStyle, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 import {
   fetchStoryPromptIdeas,
   normalizeStoryPromptTopicInput,
@@ -308,13 +308,14 @@ const styles = StyleSheet.create({
   },
   errorText: {
     color: Palette.errorInk,
-    fontFamily: FontFamily.bodyMedium,
+    ...FontStyle.bodyMedium,
   },
   ideasList: {
     gap: SpacingScale.sm + 2,
   },
   ideaCard: {
     ...Tactile?.bookplateCard,
+    minHeight: SpacingScale.touchTarget,
     gap: SpacingScale.sm,
     padding: SpacingScale.md + 2,
     backgroundColor: Palette.card,
@@ -334,7 +335,7 @@ const styles = StyleSheet.create({
   ideaPrompt: {
     flex: 1,
     color: Palette.leaf,
-    fontFamily: FontFamily.bodySemiBold,
+    ...FontStyle.bodySemiBold,
   },
   talkingPoints: {
     gap: SpacingScale.xs,
@@ -344,11 +345,11 @@ const styles = StyleSheet.create({
   },
   talkingPointText: {
     color: Palette.muted,
-    fontFamily: FontFamily.bodyItalic,
+    ...FontStyle.bodyItalic,
   },
   sourceNote: {
     paddingTop: SpacingScale.xs,
-    fontFamily: FontFamily.bodyItalic,
+    ...FontStyle.bodyItalic,
   },
   radio: {
     width: 22,

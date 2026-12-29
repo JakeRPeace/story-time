@@ -42,6 +42,8 @@ export default function ReadersRoute() {
   }, [access, available, bookshelfId, reloadReaders]));
   const [actionBusy, setActionBusy] = useState(false);
   const [sharingLink, setSharingLink] = useState(false);
+  const actionBusyRef = useRef(false);
+  const sharingLinkRef = useRef(false);
   const [actionErrorState, setActionErrorState] = useState<{ bookshelfId: string; message: string }>();
   const actionError = actionErrorState?.bookshelfId === bookshelfId ? actionErrorState.message : undefined;
   const listLoadFailed = Boolean(bookshelfId) && !actionError && readersLoad.failed;
@@ -98,6 +100,8 @@ export default function ReadersRoute() {
   }, [successMessage]);
 
   async function runAction(action: () => Promise<void>, success?: string) {
+    if (actionBusyRef.current || sharingLinkRef.current) return;
+    actionBusyRef.current = true;
     setActionBusy(true);
     setActionErrorState(undefined);
     setSuccessMessage(undefined);
@@ -113,12 +117,14 @@ export default function ReadersRoute() {
           : 'We couldn’t update Reader access. No access was changed. Try again.',
       });
     } finally {
+      actionBusyRef.current = false;
       setActionBusy(false);
     }
   }
 
   async function handleShareLink() {
-    if (!available || access !== 'parent' || !bookshelfId || sharingLink) return;
+    if (!available || access !== 'parent' || !bookshelfId || sharingLinkRef.current || actionBusyRef.current) return;
+    sharingLinkRef.current = true;
     setSharingLink(true);
     setActionErrorState(undefined);
     setSuccessMessage(undefined);
@@ -136,6 +142,7 @@ export default function ReadersRoute() {
           : 'The invite link could not be created. No access changed.',
       });
     } finally {
+      sharingLinkRef.current = false;
       setSharingLink(false);
     }
   }

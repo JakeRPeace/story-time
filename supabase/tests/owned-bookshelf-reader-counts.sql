@@ -74,6 +74,5 @@ BEGIN
 END $$;
 
 RESET ROLE;
-RAISE NOTICE 'owned bookshelf reader counts: PASS';
 
 ROLLBACK;

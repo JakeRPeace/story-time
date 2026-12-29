@@ -7,7 +7,7 @@ import { PlayerButton } from '@/components/player/player-buttons';
 import { StoryPromptSpark } from '@/components/record/story-prompt-spark';
 import { ThemedText } from '@/components/themed-text';
 import { MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
-import { FontFamily, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
+import { FontFamily, FontStyle, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
 import {
   containsDisallowedStoryPromptText,
   isStoryPromptsEnabled,
@@ -675,11 +675,11 @@ const styles = StyleSheet.create({
   },
   talkingPointText: {
     color: Palette.muted,
-    fontFamily: FontFamily.bodyItalic,
+    ...FontStyle.bodyItalic,
   },
   errorText: {
     color: Palette.errorInk,
-    fontFamily: FontFamily.bodyMedium,
+    ...FontStyle.bodyMedium,
   },
   promptChoice: {
     ...Tactile?.bookplateCard,
@@ -759,7 +759,7 @@ const styles = StyleSheet.create({
   },
   checkmark: {
     color: Palette.card,
-    fontFamily: FontFamily.bodyBold,
+    ...FontStyle.bodyBold,
   },
   confirmationText: {
     flex: 1,

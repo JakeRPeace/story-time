@@ -1,4 +1,9 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0';
+import {
+  corsHeaders,
+  parseAllowedOrigins as sharedParseAllowedOrigins,
+  resolveAllowedOrigin,
+} from '../_shared/http.ts';
 import type { ReaderInvitationEnv } from './env.ts';
 import { sendInvitationEmail } from './email-sender.ts';
 import { computeRecipientKeyHmac, isValidRecipientHmacKey } from './recipient-key.ts';
@@ -108,24 +113,7 @@ function resendRateLimitCopy(
 }
 
 export function parseAllowedOrigins(value?: string): string[] {
-  if (value === undefined || !value.trim()) return ['https://story.peaces.lol'];
-  const origins = new Set<string>();
-  for (const rawEntry of value.split(',')) {
-    const entry = rawEntry.trim();
-    if (!entry || entry.includes('*')) continue;
-    try {
-      const parsed = new URL(entry);
-      const isAllowedScheme = parsed.protocol === 'https:' ||
-        (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'));
-      if (isAllowedScheme && parsed.pathname === '/' && !parsed.search && !parsed.hash &&
-        !parsed.username && !parsed.password) {
-        origins.add(parsed.origin);
-      }
-    } catch {
-      // Skip malformed origins; an all-invalid allowlist fails closed.
-    }
-  }
-  return [...origins];
+  return sharedParseAllowedOrigins(value);
 }
 
 /** Authenticated invitation API. Email, token, and service credentials stay server-side. */
@@ -136,15 +124,8 @@ export function createReaderInvitationsHandler(
   return async (request: Request): Promise<Response> => {
     const allowedOrigins = parseAllowedOrigins(env.READER_INVITATION_ALLOWED_ORIGIN);
     const origin = request.headers.get('origin');
-    const matchedOrigin = origin && allowedOrigins.includes(origin) ? origin : null;
-    const headers = {
-      'Content-Type': 'application/json',
-      'Cache-Control': 'no-store',
-      'Vary': 'Origin',
-      ...(matchedOrigin ? { 'Access-Control-Allow-Origin': matchedOrigin } : {}),
-      'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    };
+    const matchedOrigin = resolveAllowedOrigin(origin, allowedOrigins);
+    const headers = corsHeaders(matchedOrigin);
     const reply = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers });
     if (origin && !matchedOrigin) return reply(403, { error: 'Invitation unavailable' });
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
@@ -697,8 +678,21 @@ export function createReaderInvitationsHandler(
             return reply(403, { code: 'EMAIL_MISMATCH', error: 'Sign in with the invited, confirmed email address.' });
           }
           const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
+          const tokenHash = await hashToken(token);
+          const { data: invite, error: inviteError } = await service.from('reader_invitations')
+            .select('id,email,delivery_mode,status,expires_at,token_hash,staged_token_hash,staged_expires_at,staged_previous_status')
+            .or(`token_hash.eq.${tokenHash},staged_token_hash.eq.${tokenHash}`).maybeSingle();
+          const currentTokenValid = invite?.token_hash === tokenHash && new Date(invite.expires_at).getTime() > Date.now() &&
+            (!invite.staged_token_hash || invite.staged_previous_status === 'pending');
+          const stagedTokenValid = invite?.staged_token_hash === tokenHash && !!invite.staged_expires_at && new Date(invite.staged_expires_at).getTime() > Date.now();
+          if (inviteError || !invite || invite.status !== 'pending' || !(currentTokenValid || stagedTokenValid)) {
+            return reply(403, { code: 'INVITATION_UNAVAILABLE', error: 'This invitation expired or is no longer available.' });
+          }
+          if (invite.delivery_mode !== 'link' && invite.email.trim().toLowerCase() !== user.email.trim().toLowerCase()) {
+            return reply(403, { code: 'EMAIL_MISMATCH', error: 'Sign in with the invited email address.' });
+          }
           const { data, error } = await service.rpc('decline_reader_invitation', {
-            target_token_hash: await hashToken(token),
+            target_token_hash: tokenHash,
             caller_id: user.id,
             caller_email: user.email,
           });

@@ -454,7 +454,7 @@ export const localStore = {
       const stage = clip(`${take.importPath}.tmp`)!;
       if (!stage.exists) {
         applyStoryBackupExclusion(this.pendingTakeUri(take));
-        await source.copy(stage);
+        await source.move(stage);
       }
       if (!stage.exists || stage.size !== size) throw new Error('Clip verification failed');
       await stage.move(destination);

@@ -177,17 +177,9 @@ if (!summarySection.includes(`expected skipped outcomes (\`test.skip\` + \`test.
   failures.push(`Counts summary does not report ${expectedSkipped} expected skipped outcomes.`);
 }
 
-const requiredReasons = [
-  'Awaiting Jake: restore is offered only immediately after removal despite the 30-day copy, and restore errors in local mode.',
-  "Awaiting Jake: a Parent's drafts expire on day 14 with no warning.",
-  'Post-#79 follow-up: the hosted 30-day restore cutoff still needs a clocked e2e assertion.',
-  "Vivi's PR: malformed Story ID on Supabase should show not-found.",
-  "Vivi's PR: no-clip card needs body copy and one action; assert presence only, no copy.",
-  'Vivi\'s PR: failed sign-out shows “We couldn’t sign you out. Try again.” and still clears the pending invitation.',
-  "Vivi's PR: unknown Bookshelf while signed in should show not-found.",
-];
-const allTestsText = specFiles.map((file) => readFileSync(path.resolve(appRoot, 'e2e', file), 'utf8')).join('\n');
-for (const reason of requiredReasons) if (!allTestsText.includes(reason)) failures.push(`Required fixme text is missing: ${reason}`);
+const requiredReasons = [];
+// All former fixme rows (LIB-06, LIB-13, LIB-14a, REC-21, PLY-04, PLY-05, EXP-06, INV-21, INV-23)
+// and REC-22 are now implemented and verified by check-row-mapping.
 // A11Y-02's former native-stack 30×30 Back gap is closed by HeaderBackButton; do not require a lingering app-bug test.fail.
 
 if (failures.length) {

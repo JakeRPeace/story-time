@@ -27,6 +27,7 @@ const resolve = (node) => {
   const asyncStorage = {
     async getItem(key) { return store.has(key) ? store.get(key) : null; },
     async setItem(key, value) { store.set(key, value); },
+    async removeItem(key) { store.delete(key); },
   };
   const seen = loadTsModule('@/data/story-seen-state', {
     stubs: { '@react-native-async-storage/async-storage': { __esModule: true, default: asyncStorage } },
@@ -55,13 +56,50 @@ const resolve = (node) => {
   assert.equal(fromCorrupt[otherStory.id], true, 'cached seen state survives corrupt storage reads');
   assert.deepEqual(await seen.loadSeenStoryIds('viewer-missing-storage', {}), {});
 
-  // Only IDs are persisted, capped at 500 entries.
+  // Only IDs and watermark timestamps are persisted, capped at 500 entries with cutoffAt watermark.
   const manyViewer = 'viewer-cap-check';
   store.set(`storytime.seenStories.v1.${manyViewer}`, JSON.stringify(Array.from({ length: 505 }, (_, i) => `s-${i}`)));
-  const capped = await seen.loadSeenStoryIds(manyViewer, asyncStorage);
+  const capped = await seen.loadSeenStoryIds(manyViewer, asyncStorage, Date.parse('2026-10-15T12:00:00.000Z'));
   assert.equal(Object.keys(capped).length, 500);
   assert.equal(capped['s-0'], undefined);
   assert.equal(capped['s-504'], true);
+  assert.equal(store.has(`storytime.seenStories.v1.${manyViewer}`), false, 'migrates v1 key into v2');
+  const migratedWatermark = seen.getCachedSeenWatermark(manyViewer);
+  assert.equal(migratedWatermark?.cutoffAt, '2026-10-15T12:00:00.000Z');
+  assert.equal(
+    seen.isStoryNewForViewer({ id: 's-0', readerId: 'reader-grandma', createdAt: '2026-10-14T12:00:00.000Z' }, manyViewer, capped, migratedWatermark),
+    false,
+    'evicted older story stays read via cutoffAt',
+  );
+  assert.equal(
+    seen.isStoryNewForViewer({ id: 's-new', readerId: 'reader-grandma', createdAt: '2026-10-16T12:00:00.000Z' }, manyViewer, capped, migratedWatermark),
+    true,
+    'story created after cutoffAt stays New',
+  );
+
+  // Fresh install watermarks at now so backlog Stories are not falsely flagged New.
+  const freshViewer = 'viewer-fresh-install';
+  const freshSeen = await seen.loadSeenStoryIds(freshViewer, asyncStorage, Date.parse('2026-10-20T00:00:00.000Z'));
+  const freshWatermark = seen.getCachedSeenWatermark(freshViewer);
+  assert.equal(
+    seen.isStoryNewForViewer({ id: 'old-backlog', readerId: 'reader-grandma', createdAt: '2026-10-19T00:00:00.000Z' }, freshViewer, freshSeen, freshWatermark),
+    false,
+  );
+  assert.equal(
+    seen.isStoryNewForViewer({ id: 'just-added', readerId: 'reader-grandma', createdAt: '2026-10-20T01:00:00.000Z' }, freshViewer, freshSeen, freshWatermark),
+    true,
+  );
+
+  // Transient storage read failure in markStorySeen does not overwrite persisted data.
+  let setCalled = false;
+  const flakyStorage = {
+    async getItem() { throw new Error('storage busy'); },
+    async setItem() { setCalled = true; },
+  };
+  seen.clearSeenStoryCache();
+  await seen.markStorySeen('viewer-flaky', 'story-x', flakyStorage);
+  assert.equal(setCalled, false, 'read error must not overwrite persisted seen state');
+  seen.clearSeenStoryCache();
 }
 
 // 2. Supabase listBookshelves counts active invited Readers plus an owning Parent who has recorded a Story.

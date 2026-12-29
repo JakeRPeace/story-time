@@ -267,6 +267,9 @@ function segmentFixture(initial: FakeSegment[] = [], muxUploads: Record<string, 
       const index = Number((url.searchParams.get('segment_index') ?? '').replace('eq.', ''));
       if (method === 'GET') {
         assertEquals(url.searchParams.get('story_id'), `eq.${storyId}`);
+        if (!url.searchParams.get('segment_index')) {
+          return json([...state.segments.values()]);
+        }
         const row = state.segments.get(index);
         return json(row ? [row] : []);
       }
@@ -298,6 +301,7 @@ function segmentFixture(initial: FakeSegment[] = [], muxUploads: Record<string, 
         return json({ data: upload });
       }
       if (method === 'PUT') { state.cancelled.push(url.pathname); return new Response(null, { status: 200 }); }
+      if (method === 'DELETE') { return new Response(null, { status: 200 }); }
       const id = decodeURIComponent(url.pathname.split('/').at(-1) ?? '');
       const upload = state.uploads.get(id);
       return upload ? json({ data: upload }) : new Response(null, { status: 404 });

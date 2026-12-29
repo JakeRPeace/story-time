@@ -1,3 +1,11 @@
+import {
+  corsHeaders,
+  DEFAULT_SUPABASE_FETCH_TIMEOUT_MS,
+  fetchWithTimeout,
+  parseAllowedOrigins,
+  resolveAllowedOrigin,
+} from '../_shared/http.ts';
+
 type Environment = Partial<Record<
   'MUX_UPLOAD_ALLOWED_ORIGIN' | 'SUPABASE_URL' | 'SUPABASE_PUBLISHABLE_KEY' | 'SUPABASE_ANON_KEY' |
   'SUPABASE_SERVICE_ROLE_KEY' | 'MUX_SIGNING_KEY_ID' | 'MUX_SIGNING_PRIVATE_KEY', string
@@ -89,17 +97,11 @@ export function createMuxPlaybackTokenHandler(
 ) {
   return async (request: Request): Promise<Response> => {
     const origin = request.headers.get('origin');
-    const allowedOrigin = env.MUX_UPLOAD_ALLOWED_ORIGIN || 'https://story.peaces.lol';
-    const headers = {
-      'Content-Type': 'application/json',
-      'Cache-Control': 'no-store',
-      'Vary': 'Origin',
-      ...(origin === allowedOrigin ? { 'Access-Control-Allow-Origin': allowedOrigin } : {}),
-      'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    };
+    const allowedOrigins = parseAllowedOrigins(env.MUX_UPLOAD_ALLOWED_ORIGIN);
+    const matchedOrigin = resolveAllowedOrigin(origin, allowedOrigins);
+    const headers = corsHeaders(matchedOrigin);
     const reply = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers });
-    if (origin && origin !== allowedOrigin) return reply(403, { error: 'Story unavailable' });
+    if (origin && !matchedOrigin) return reply(403, { error: 'Story unavailable' });
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     if (request.method !== 'POST') return reply(405, { error: 'Story unavailable' });
     const supabaseUrl = env.SUPABASE_URL;
@@ -119,15 +121,17 @@ export function createMuxPlaybackTokenHandler(
     const storyId = (body as { storyId: string }).storyId;
     const authHeaders = { apikey: publicKey, Authorization: authorization };
     const serviceHeaders = { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey };
+    const supabaseFetch = (input: string | URL, init?: RequestInit) =>
+      fetchWithTimeout(fetcher, input, init, DEFAULT_SUPABASE_FETCH_TIMEOUT_MS);
     try {
-      const userResponse = await fetcher(new URL('/auth/v1/user', supabaseUrl), { headers: authHeaders });
+      const userResponse = await supabaseFetch(new URL('/auth/v1/user', supabaseUrl), { headers: authHeaders });
       if (!userResponse.ok) return reply(401, { error: 'Sign-in required' });
       const user = await userResponse.json();
       if (!uuid.test(user?.id ?? '')) return reply(401, { error: 'Sign-in required' });
 
       const storyUrl = new URL('/rest/v1/stories', supabaseUrl);
       storyUrl.search = new URLSearchParams({ select: 'id,media_provider', id: `eq.${storyId}`, limit: '1' }).toString();
-      const storyResponse = await fetcher(storyUrl, { headers: authHeaders });
+      const storyResponse = await supabaseFetch(storyUrl, { headers: authHeaders });
       if (!storyResponse.ok) return reply(404, { error: 'Story unavailable' });
       const stories = await storyResponse.json();
       if (!Array.isArray(stories) || stories.length !== 1 || stories[0]?.id !== storyId ||
@@ -137,7 +141,7 @@ export function createMuxPlaybackTokenHandler(
       recordingUrl.search = new URLSearchParams({
         select: 'mux_playback_id', story_id: `eq.${storyId}`, limit: '1',
       }).toString();
-      const recordingResponse = await fetcher(recordingUrl, { headers: serviceHeaders });
+      const recordingResponse = await supabaseFetch(recordingUrl, { headers: serviceHeaders });
       if (!recordingResponse.ok) return reply(502, { error: 'Playback is unavailable' });
       const recordings = await recordingResponse.json();
       if (!Array.isArray(recordings)) return reply(502, { error: 'Playback is unavailable' });
@@ -152,7 +156,7 @@ export function createMuxPlaybackTokenHandler(
           select: 'segment_index,mux_playback_id', story_id: `eq.${storyId}`, status: 'eq.ready',
           order: 'segment_index.asc',
         }).toString();
-        const segmentsResponse = await fetcher(segmentsUrl, { headers: serviceHeaders });
+        const segmentsResponse = await supabaseFetch(segmentsUrl, { headers: serviceHeaders });
         if (!segmentsResponse.ok) return reply(502, { error: 'Playback is unavailable' });
         const segments = await segmentsResponse.json();
         if (!Array.isArray(segments) || segments.length < 1 || segments.length > 20 ||
@@ -168,7 +172,12 @@ export function createMuxPlaybackTokenHandler(
           expiresAt = signed.expiresAt;
         }
         // A one-segment Story keeps the single `source` field.
-        return reply(200, sources.length === 1 ? { source: sources[0], expiresAt } : { sources, expiresAt });
+        return reply(200, {
+          ...(sources.length === 1 ? { source: sources[0] } : { sources }),
+          expiresAt,
+          ttlSeconds: PLAYBACK_TTL_SECONDS,
+          serverNow: issuedAt,
+        });
       }
       const playbackId = recordings.length === 1 ? recordings[0]?.mux_playback_id : undefined;
       if (typeof playbackId !== 'string' || !/^[A-Za-z0-9_-]{1,255}$/.test(playbackId)) {
@@ -177,7 +186,7 @@ export function createMuxPlaybackTokenHandler(
 
       const signed = await signPlaybackToken(playbackId, signingKeyId, signingPrivateKey, issuedAt);
       const source = `https://stream.mux.com/${playbackId}.m3u8?token=${signed.token}`;
-      return reply(200, { source, expiresAt: signed.expiresAt });
+      return reply(200, { source, expiresAt: signed.expiresAt, ttlSeconds: PLAYBACK_TTL_SECONDS, serverNow: issuedAt });
     } catch {
       return reply(502, { error: 'Playback is unavailable' });
     }

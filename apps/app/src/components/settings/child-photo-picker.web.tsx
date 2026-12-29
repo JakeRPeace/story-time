@@ -1,8 +1,7 @@
 import { useRef } from 'react';
-import { Pressable, StyleSheet } from 'react-native';
 
-import { ThemedText } from '@/components/themed-text';
-import { FontFamily, Palette } from '@/constants/theme';
+import { PlayerButton } from '@/components/player/player-buttons';
+import { reportClientFailure } from '@/data/client-failure-reporting';
 import { prepareChildPhotoFile } from '@/lib/prepare-child-photo-file';
 
 export function ChildPhotoPicker({
@@ -23,6 +22,7 @@ export function ChildPhotoPicker({
       const bytes = await prepareChildPhotoFile(file);
       if (bytes) onPhoto(bytes);
     } catch (error) {
+      reportClientFailure({ source: 'family', phase: 'prepareChildPhoto', error });
       onError(error instanceof Error ? error.message : 'This photo could not be prepared. Try another one.');
     } finally {
       if (inputRef.current) inputRef.current.value = '';
@@ -31,39 +31,24 @@ export function ChildPhotoPicker({
 
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Choose photo"
+      <PlayerButton
+        label="Choose photo"
+        testID="child-photo-choose"
+        variant="onMediaSecondary"
         disabled={disabled}
         onPress={() => inputRef.current?.click()}
-        style={styles.button}>
-        <ThemedText style={styles.label}>Choose photo</ThemedText>
-      </Pressable>
+      />
       <input
         ref={inputRef}
         data-testid="child-photo-file"
         type="file"
         accept="image/jpeg,image/png,image/webp"
         aria-label="Choose a child photo"
+        aria-hidden="true"
+        tabIndex={-1}
         onChange={() => { void onChange(); }}
         style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }}
       />
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  button: {
-    minHeight: 44,
-    minWidth: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    borderRadius: 999,
-    backgroundColor: Palette.sageWash,
-  },
-  label: {
-    fontFamily: FontFamily.bodySemiBold,
-    color: Palette.greenText,
-  },
-});

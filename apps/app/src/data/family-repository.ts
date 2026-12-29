@@ -17,6 +17,8 @@ export interface FamilyRepository {
   listOwnedBookshelves(userId: string): Promise<BookshelfSummary[]>;
   createChildBookshelf(input: CreateChildBookshelfInput): Promise<BookshelfSummary>;
   updateChildBookshelf(bookshelfId: string, input: CreateChildBookshelfInput): Promise<BookshelfSummary>;
+  deleteChildBookshelf(bookshelfId: string): Promise<void>;
+  deleteMyAccount(options?: { deleteMyStories?: boolean }): Promise<void>;
   listReusableStories(userId: string, sourceBookshelfId: string): Promise<StorySummary[]>;
   shareStories(sourceBookshelfId: string, targetBookshelfId: string, storyIds: readonly string[]): Promise<number>;
 }

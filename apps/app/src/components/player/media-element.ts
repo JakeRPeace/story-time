@@ -15,6 +15,11 @@ export function attachHlsSource(_container: unknown, _source: unknown): () => vo
   return () => {};
 }
 
+/** True only on web MSE browsers that play .m3u8 via hls.js instead of native <video src>. */
+export function usesManagedHlsOnWeb(_source: unknown): boolean {
+  return false;
+}
+
 /** Calls onChange when the platform media element's load state changes. */
 export function subscribeToMediaElement(_container: unknown, _onChange: () => void): () => void {
   return () => {};

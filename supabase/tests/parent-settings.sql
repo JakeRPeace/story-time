@@ -437,10 +437,10 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
 
-  SELECT child_name, child_photo_path INTO preview_name, preview_photo
+  SELECT delivery_mode INTO preview_name
   FROM public.preview_reader_invitation(encode(sha256(convert_to('synthetic-parent-settings-link-token', 'UTF8')), 'hex'));
-  IF preview_name IS NOT NULL OR preview_photo IS NOT NULL THEN
-    RAISE EXCEPTION 'An accepted link must not preview the child';
+  IF preview_name IS NOT NULL THEN
+    RAISE EXCEPTION 'An accepted link must not preview';
   END IF;
 
   SELECT invitation_id INTO created_id
@@ -451,10 +451,10 @@ BEGIN
     encode(sha256(convert_to('synthetic-parent-settings-preview-token', 'UTF8')), 'hex'),
     encode(sha256(convert_to('synthetic-preview-hmac', 'UTF8')), 'hex')
   );
-  SELECT child_name INTO preview_name
+  SELECT delivery_mode INTO preview_name
   FROM public.preview_reader_invitation(encode(sha256(convert_to('synthetic-parent-settings-preview-token', 'UTF8')), 'hex'));
-  IF preview_name IS DISTINCT FROM 'Test Child C' THEN
-    RAISE EXCEPTION 'A live link may preview the child name only after the token matches';
+  IF preview_name IS DISTINCT FROM 'link' THEN
+    RAISE EXCEPTION 'A live link may preview only non-PII delivery_mode after the token matches';
   END IF;
   IF EXISTS (
     SELECT 1 FROM public.preview_reader_invitation(encode(sha256(convert_to('not-a-live-token', 'UTF8')), 'hex'))
@@ -499,36 +499,33 @@ BEGIN
   );
   IF created_id IS NULL THEN RAISE EXCEPTION 'A different link recipient must keep its own budget'; END IF;
 
-  denied := false;
-  BEGIN
-    PERFORM public.create_reader_link_invitation(
-      '00000000-0000-4000-8000-000000000001',
-      '00000000-0000-4000-8000-000000000011',
-      NULL,
-      encode(sha256(convert_to('synthetic-link-limit-3', 'UTF8')), 'hex'),
-      shared_hmac
-    );
-  EXCEPTION WHEN SQLSTATE 'RL429' THEN
-    denied := true;
-    GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
-  END;
-  IF NOT denied OR failure_message <> 'reader invitation rate limit: recipient_hourly' THEN
-    RAISE EXCEPTION 'A third link for the same recipient in an hour must be denied';
-  END IF;
-
-  UPDATE public.reader_invitation_send_events
-  SET created_at = clock_timestamp() - interval '2 hours'
-  WHERE recipient_key_hmac = shared_hmac;
-
+  -- Share links use the per-Bookshelf daily cap (10), not the 2/hr & 3/day email recipient cap.
   SELECT invitation_id INTO created_id
   FROM public.create_reader_link_invitation(
     '00000000-0000-4000-8000-000000000001',
     '00000000-0000-4000-8000-000000000011',
     NULL,
-    encode(sha256(convert_to('synthetic-link-limit-4', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-link-limit-3', 'UTF8')), 'hex'),
     shared_hmac
   );
-  IF created_id IS NULL THEN RAISE EXCEPTION 'A link invite outside the hourly window must succeed'; END IF;
+  IF created_id IS NULL THEN RAISE EXCEPTION 'A third link in an hour must succeed under bookshelf daily cap'; END IF;
+
+  UPDATE public.reader_invitation_send_events
+  SET created_at = clock_timestamp() - interval '2 hours'
+  -- Age earlier fixtures too so the caller-wide hourly cap cannot mask the shelf cap.
+  WHERE created_by = '00000000-0000-4000-8000-000000000001' AND created_at > clock_timestamp() - interval '1 hour';
+
+  FOR i IN 4..10 LOOP
+    SELECT invitation_id INTO created_id
+    FROM public.create_reader_link_invitation(
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000011',
+      NULL,
+      encode(sha256(convert_to('synthetic-link-limit-' || i::text, 'UTF8')), 'hex'),
+      shared_hmac
+    );
+    IF created_id IS NULL THEN RAISE EXCEPTION 'Link invite % under bookshelf cap must succeed', i; END IF;
+  END LOOP;
 
   denied := false;
   BEGIN
@@ -536,15 +533,15 @@ BEGIN
       '00000000-0000-4000-8000-000000000001',
       '00000000-0000-4000-8000-000000000011',
       NULL,
-      encode(sha256(convert_to('synthetic-link-limit-5', 'UTF8')), 'hex'),
+      encode(sha256(convert_to('synthetic-link-limit-11', 'UTF8')), 'hex'),
       shared_hmac
     );
   EXCEPTION WHEN SQLSTATE 'RL429' THEN
     denied := true;
     GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
   END;
-  IF NOT denied OR failure_message <> 'reader invitation rate limit: recipient_daily' THEN
-    RAISE EXCEPTION 'A fourth link for the same recipient in a day must be denied';
+  IF NOT denied OR failure_message <> 'reader invitation rate limit: bookshelf' THEN
+    RAISE EXCEPTION 'An eleventh link for the same bookshelf in a day must be denied';
   END IF;
 END $$;
 

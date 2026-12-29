@@ -7,4 +7,5 @@ function read(name: string): string | undefined {
 Deno.serve(createReaderInvitationPreviewHandler({
   SUPABASE_URL: read('SUPABASE_URL'),
   SUPABASE_SERVICE_ROLE_KEY: read('SUPABASE_SERVICE_ROLE_KEY'),
+  READER_INVITATION_ALLOWED_ORIGIN: read('READER_INVITATION_ALLOWED_ORIGIN'),
 }));

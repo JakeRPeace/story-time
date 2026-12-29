@@ -1,3 +1,12 @@
+import {
+  corsHeaders,
+  DEFAULT_EXTERNAL_FETCH_TIMEOUT_MS,
+  DEFAULT_SUPABASE_FETCH_TIMEOUT_MS,
+  fetchWithTimeout,
+  parseAllowedOrigins,
+  resolveAllowedOrigin,
+} from '../_shared/http.ts';
+
 type Environment = Partial<Record<
   'MUX_UPLOAD_ALLOWED_ORIGIN' | 'MUX_UPLOAD_ALLOWED_PROJECT_REFS' | 'MUX_UPLOAD_ENABLED' | 'MUX_TEST_MODE' | 'MUX_TOKEN_ID' |
   'MUX_TOKEN_SECRET' | 'SUPABASE_SERVICE_ROLE_KEY' | 'SUPABASE_URL' |
@@ -25,6 +34,7 @@ type Segment = {
   mux_upload_id: string;
   mux_asset_id: string | null;
   status: 'waiting' | 'ready' | 'errored';
+  duration_seconds?: number | null;
 };
 
 /** Server stub: never log requests, upstream responses, URLs, or credentials. */
@@ -42,20 +52,18 @@ export function createMuxUploadHandler(
   // Mux test assets are watermarked, capped at 10s and deleted after 24h.
   const muxTestMode = env.MUX_TEST_MODE !== 'off';
   return async (request: Request): Promise<Response> => {
-    const allowedOrigin = env.MUX_UPLOAD_ALLOWED_ORIGIN || 'https://story.peaces.lol';
+    const rawAllowedOrigin = env.MUX_UPLOAD_ALLOWED_ORIGIN;
+    const allowedOrigins = parseAllowedOrigins(rawAllowedOrigin);
     const origin = request.headers.get('origin');
-    const headers = {
-      'Content-Type': 'application/json',
-      'Cache-Control': 'no-store',
-      'Vary': 'Origin',
-      ...(allowedOrigin !== '*' && origin === allowedOrigin ? { 'Access-Control-Allow-Origin': allowedOrigin } : {}),
-      'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    };
+    const matchedOrigin = resolveAllowedOrigin(origin, allowedOrigins);
+    const muxCorsOrigin = matchedOrigin ?? allowedOrigins[0];
+    const headers = corsHeaders(matchedOrigin);
     const reply = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers });
-    // A wildcard would be sent to Mux as cors_origin and is not a configured origin.
-    if (allowedOrigin === '*') return reply(501, { error: 'Mux upload origin is not configured' });
-    if (origin && origin !== allowedOrigin) return reply(403, { error: 'Origin unavailable' });
+    // A wildcard or all-invalid allowlist fails closed so Mux never receives cors_origin: '*'.
+    if (rawAllowedOrigin?.includes('*') || allowedOrigins.length === 0 || !muxCorsOrigin) {
+      return reply(501, { error: 'Mux upload origin is not configured' });
+    }
+    if (origin && !matchedOrigin) return reply(403, { error: 'Origin unavailable' });
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     if (request.method !== 'POST') return reply(405, { error: 'Method unavailable' });
 
@@ -134,12 +142,17 @@ export function createMuxUploadHandler(
         segmentIndex = body.segmentIndex;
       }
       const hasSelection = ['storyType', 'bookTitle', 'author', 'prompt'].some((key) => body[key] != null);
+      const hasStoryNote = Object.prototype.hasOwnProperty.call(body, 'storyNote');
       const authHeaders = { apikey: publicKey, Authorization: authorization };
-      const userResponse = await fetcher(`${supabaseUrl}/auth/v1/user`, { headers: authHeaders });
+      const supabaseFetch = (input: string | URL, init?: RequestInit) =>
+        fetchWithTimeout(fetcher, input, init, DEFAULT_SUPABASE_FETCH_TIMEOUT_MS);
+      const muxFetch = (input: string | URL, init?: RequestInit) =>
+        fetchWithTimeout(fetcher, input, init, DEFAULT_EXTERNAL_FETCH_TIMEOUT_MS);
+      const userResponse = await supabaseFetch(`${supabaseUrl}/auth/v1/user`, { headers: authHeaders });
       if (!userResponse.ok) return reply(401, { error: 'Sign-in required' });
       const user = await userResponse.json();
       if (!uuid.test(user?.id)) return reply(401, { error: 'Sign-in required' });
-      const prepareResponse = await fetcher(`${supabaseUrl}/rest/v1/rpc/prepare_mux_story_upload`, {
+      const prepareResponse = await supabaseFetch(`${supabaseUrl}/rest/v1/rpc/prepare_mux_story_upload`, {
         method: 'POST',
         headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -155,7 +168,7 @@ export function createMuxUploadHandler(
             target_prompt: prompt,
           } : {}),
           ...(segmentCount === undefined ? {} : { target_segment_count: segmentCount }),
-          ...(storyNote ? { target_story_note: storyNote } : {}),
+          ...(hasStoryNote ? { target_story_note: storyNote } : {}),
         }),
       });
       if (!prepareResponse.ok) return reply(403, { error: 'Upload unavailable' });
@@ -177,7 +190,7 @@ export function createMuxUploadHandler(
           !['waiting', 'processing', 'ready', 'errored'].includes(row.mux_status)) return null;
         return row;
       };
-      let reservation = await readReservation(await fetcher(reservationUrl, { headers: authHeaders }));
+      let reservation = await readReservation(await supabaseFetch(reservationUrl, { headers: authHeaders }));
       if (!reservation) return reply(403, { error: 'Upload unavailable' });
 
       const serviceHeaders = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` };
@@ -190,8 +203,8 @@ export function createMuxUploadHandler(
       publishedStoryUrl.search = new URLSearchParams({ select: 'id', id: `eq.${storyId}`, limit: '1' }).toString();
       const checkReservationAvailability = async (): Promise<Response | null> => {
         const [reservationResponse, publishedResponse] = await Promise.all([
-          fetcher(serverReservationUrl, { headers: serviceHeaders }),
-          fetcher(publishedStoryUrl, { headers: serviceHeaders }),
+          supabaseFetch(serverReservationUrl, { headers: serviceHeaders }),
+          supabaseFetch(publishedStoryUrl, { headers: serviceHeaders }),
         ]);
         if (!reservationResponse.ok || !publishedResponse.ok) throw new Error('Upload reservation is unavailable');
         const rows: ServerReservation[] = await reservationResponse.json();
@@ -217,7 +230,7 @@ export function createMuxUploadHandler(
         idempotencyKey = `story-upload-${storyId}`,
         passthrough = storyId,
       ): Promise<MuxUpload> => {
-        const response = await fetcher(`https://api.mux.com/video/v1/uploads${uploadId ? `/${encodeURIComponent(uploadId)}` : ''}`, {
+        const response = await muxFetch(`https://api.mux.com/video/v1/uploads${uploadId ? `/${encodeURIComponent(uploadId)}` : ''}`, {
           method: uploadId ? 'GET' : 'POST',
           headers: {
             'Content-Type': 'application/json', Authorization: `Basic ${btoa(`${tokenId}:${tokenSecret}`)}`,
@@ -226,7 +239,7 @@ export function createMuxUploadHandler(
           ...(!uploadId ? { body: JSON.stringify({
             timeout: 3600,
             test: muxTestMode,
-            cors_origin: allowedOrigin,
+            cors_origin: muxCorsOrigin,
             new_asset_settings: { playback_policies: ['signed'], video_quality: 'basic', passthrough },
           }) } : {}),
         });
@@ -240,7 +253,7 @@ export function createMuxUploadHandler(
       };
       const cancelOrphanUpload = async (uploadId: string) => {
         try {
-          const response = await fetcher(
+          const response = await muxFetch(
             'https://api.mux.com/video/v1/uploads/' + encodeURIComponent(uploadId) + '/cancel',
             {
               method: 'PUT',
@@ -252,6 +265,22 @@ export function createMuxUploadHandler(
           }
         } catch {
           logger('[mux-upload] cancel_failed story=' + storyId + ' upload=' + uploadId);
+        }
+      };
+      const deleteReplacedAsset = async (assetId: string) => {
+        try {
+          const response = await muxFetch(
+            'https://api.mux.com/video/v1/assets/' + encodeURIComponent(assetId),
+            {
+              method: 'DELETE',
+              headers: { Authorization: 'Basic ' + btoa(tokenId + ':' + tokenSecret) },
+            },
+          );
+          if (!response.ok && response.status !== 404) {
+            logger('[mux-upload] asset_delete_failed story=' + storyId + ' asset=' + assetId);
+          }
+        } catch {
+          logger('[mux-upload] asset_delete_failed story=' + storyId + ' asset=' + assetId);
         }
       };
       const recheckOrCancel = async (uploadId: string): Promise<Response | null> => {
@@ -293,7 +322,7 @@ export function createMuxUploadHandler(
           return rows;
         };
         const readSegment = async (): Promise<Segment | null> =>
-          (await parseSegments(await fetcher(segmentLookupUrl, { headers: serviceHeaders })))[0] ?? null;
+          (await parseSegments(await supabaseFetch(segmentLookupUrl, { headers: serviceHeaders })))[0] ?? null;
         const segmentPassthrough = `${storyId}:${segmentIndex}`;
         const segmentKey = `story-upload-${storyId}-seg-${segmentIndex}`;
         let segment = await readSegment();
@@ -304,7 +333,7 @@ export function createMuxUploadHandler(
           if (unavailableBeforeBinding) return unavailableBeforeBinding;
           const insertUrl = new URL(segmentsUrl);
           insertUrl.search = new URLSearchParams({ on_conflict: 'story_id,segment_index' }).toString();
-          const inserted = await fetcher(insertUrl, {
+          const inserted = await supabaseFetch(insertUrl, {
             method: 'POST',
             headers: { ...writeHeaders, Prefer: 'resolution=ignore-duplicates,return=representation' },
             body: JSON.stringify({
@@ -331,6 +360,7 @@ export function createMuxUploadHandler(
           }
         } else {
           const oldUploadId = segment.mux_upload_id;
+          const oldAssetId = segment.mux_asset_id;
           segmentUpload = await muxUpload(oldUploadId);
           if (segment.status !== 'ready' &&
             (segment.status === 'errored' || ['timed_out', 'errored', 'cancelled'].includes(segmentUpload.status ?? ''))) {
@@ -340,7 +370,7 @@ export function createMuxUploadHandler(
             if (unavailableBeforeRebinding) return unavailableBeforeRebinding;
             const rebindUrl = new URL(segmentsUrl);
             rebindUrl.search = new URLSearchParams({ ...segmentFilter, mux_upload_id: `eq.${oldUploadId}` }).toString();
-            const saved = await fetcher(rebindUrl, {
+            const saved = await supabaseFetch(rebindUrl, {
               method: 'PATCH', headers: writeHeaders,
               body: JSON.stringify({
                 mux_upload_id: replacement.id, mux_asset_id: replacement.asset_id ?? null,
@@ -356,6 +386,10 @@ export function createMuxUploadHandler(
             if (rebound?.mux_upload_id === replacement.id) {
               segment = rebound;
               segmentUpload = replacement;
+              // Clean up the superseded upload/asset best-effort after rebind wins.
+              await cancelOrphanUpload(oldUploadId);
+              const replacedAssetId = segmentUpload.asset_id !== oldAssetId ? oldAssetId : null;
+              if (replacedAssetId) await deleteReplacedAsset(replacedAssetId);
             } else {
               segment = await readSegment();
               if (!segment || segment.mux_upload_id === oldUploadId) {
@@ -365,14 +399,34 @@ export function createMuxUploadHandler(
               if (segment.mux_upload_id !== replacement.id) await cancelOrphanUpload(replacement.id);
               segmentUpload = await muxUpload(segment.mux_upload_id);
             }
-            // A failed segment errored the whole upload; it can publish again now that
-            // the segment is replaced (finalize re-derives the real state).
-            const reopenUrl = new URL(reservationUrl);
-            reopenUrl.searchParams.set('mux_status', 'eq.errored');
-            const reopened = await fetcher(reopenUrl, {
-              method: 'PATCH', headers: writeHeaders, body: JSON.stringify({ mux_status: 'waiting' }),
-            });
-            if (!reopened.ok) return reply(502, { error: 'Mux upload is unavailable' });
+            // Reopen errored -> waiting only when no sibling segment is still errored
+            // and the ready duration sum has not already exceeded the 30-minute limit.
+            const allSegmentsUrl = new URL(segmentsUrl);
+            allSegmentsUrl.search = new URLSearchParams({
+              select: 'segment_index,status,duration_seconds',
+              story_id: `eq.${storyId}`,
+            }).toString();
+            const allRes = await supabaseFetch(allSegmentsUrl, { headers: serviceHeaders });
+            let canReopen = allRes.ok;
+            if (allRes.ok) {
+              const allRows = await allRes.json();
+              if (Array.isArray(allRows)) {
+                const hasErrored = allRows.some((r) => r?.status === 'errored');
+                const readySeconds = allRows.reduce(
+                  (sum, r) => sum + (r?.status === 'ready' && typeof r.duration_seconds === 'number' ? r.duration_seconds : 0),
+                  0,
+                );
+                canReopen = !hasErrored && readySeconds <= 30 * 60;
+              }
+            }
+            if (canReopen) {
+              const reopenUrl = new URL(reservationUrl);
+              reopenUrl.searchParams.set('mux_status', 'eq.errored');
+              const reopened = await supabaseFetch(reopenUrl, {
+                method: 'PATCH', headers: writeHeaders, body: JSON.stringify({ mux_status: 'waiting' }),
+              });
+              if (!reopened.ok) return reply(502, { error: 'Mux upload is unavailable' });
+            }
           }
         }
         if (segmentUpload.asset_id && segmentUpload.asset_id !== segment.mux_asset_id) {
@@ -380,7 +434,7 @@ export function createMuxUploadHandler(
           if (unavailableBeforeBinding) return unavailableBeforeBinding;
           const assetUrl = new URL(segmentsUrl);
           assetUrl.search = new URLSearchParams({ ...segmentFilter, mux_upload_id: `eq.${segmentUpload.id}` }).toString();
-          const saved = await fetcher(assetUrl, {
+          const saved = await supabaseFetch(assetUrl, {
             method: 'PATCH', headers: writeHeaders,
             body: JSON.stringify({ mux_asset_id: segmentUpload.asset_id, updated_at: new Date().toISOString() }),
           });
@@ -393,7 +447,31 @@ export function createMuxUploadHandler(
         const segmentAssetId = segmentUpload.asset_id ?? segment.mux_asset_id;
         // Once Mux has an asset for the segment its bytes were received: never offer the
         // upload URL again, so a retry re-sends only the segments that are still missing.
-        if (segmentAssetId) return reply(200, { uploadId: segmentUpload.id, assetId: segmentAssetId });
+        if (segmentAssetId) {
+          // If the overall reservation is already errored with a ready segment, check
+          // whether total duration exceeded the 30-minute limit before claiming success.
+          if (reservation.mux_status === 'errored' && segment.status === 'ready') {
+            const allSegmentsUrl = new URL(segmentsUrl);
+            allSegmentsUrl.search = new URLSearchParams({
+              select: 'status,duration_seconds',
+              story_id: `eq.${storyId}`,
+            }).toString();
+            const allRes = await supabaseFetch(allSegmentsUrl, { headers: serviceHeaders });
+            if (allRes.ok) {
+              const allRows = await allRes.json();
+              if (Array.isArray(allRows)) {
+                const readySeconds = allRows.reduce(
+                  (sum, r) => sum + (r?.status === 'ready' && typeof r.duration_seconds === 'number' ? r.duration_seconds : 0),
+                  0,
+                );
+                if (readySeconds > 30 * 60) {
+                  return reply(400, { code: 'DURATION_EXCEEDED', error: 'This Story is longer than 30 minutes.' });
+                }
+              }
+            }
+          }
+          return reply(200, { uploadId: segmentUpload.id, assetId: segmentAssetId });
+        }
         if (typeof segmentUpload.url === 'string') {
           if (new URL(segmentUpload.url).protocol !== 'https:') return reply(502, { error: 'Mux upload is unavailable' });
           return reply(201, { uploadId: segmentUpload.id, url: segmentUpload.url });
@@ -403,6 +481,7 @@ export function createMuxUploadHandler(
       let upload: MuxUpload;
       if (reservation.mux_upload_id) {
         const oldUploadId = reservation.mux_upload_id;
+        const oldAssetId = reservation.mux_asset_id;
         upload = await muxUpload(oldUploadId);
         if (reservation.mux_status === 'errored' ||
           ['timed_out', 'errored', 'cancelled'].includes(upload.status ?? '')) {
@@ -413,7 +492,7 @@ export function createMuxUploadHandler(
           if (unavailableBeforeRebinding) return unavailableBeforeRebinding;
           const rebindUrl = new URL(reservationUrl);
           rebindUrl.searchParams.set('mux_upload_id', `eq.${oldUploadId}`);
-          const saved = await fetcher(rebindUrl, {
+          const saved = await supabaseFetch(rebindUrl, {
             method: 'PATCH', headers: writeHeaders,
             body: JSON.stringify({
               mux_upload_id: replacement.id,
@@ -429,10 +508,12 @@ export function createMuxUploadHandler(
           if (rebound?.mux_upload_id === replacement.id) {
             reservation = rebound;
             upload = replacement;
+            await cancelOrphanUpload(oldUploadId);
+            if (oldAssetId && oldAssetId !== upload.asset_id) await deleteReplacedAsset(oldAssetId);
           } else {
             // Another request may have rebound the same stale id first. Return
             // that canonical upload instead of replacing its winner.
-            reservation = await readReservation(await fetcher(reservationUrl, { headers: authHeaders }));
+            reservation = await readReservation(await supabaseFetch(reservationUrl, { headers: authHeaders }));
             if (!reservation?.mux_upload_id || reservation.mux_upload_id === oldUploadId) {
               await cancelOrphanUpload(replacement.id);
               return reply(502, { error: 'Mux upload is unavailable' });
@@ -450,7 +531,7 @@ export function createMuxUploadHandler(
         if (unavailableBeforeBinding) return unavailableBeforeBinding;
         const claimUrl = new URL(reservationUrl);
         claimUrl.searchParams.set('mux_upload_id', 'is.null');
-        const saved = await fetcher(claimUrl, {
+        const saved = await supabaseFetch(claimUrl, {
           method: 'PATCH', headers: writeHeaders,
           body: JSON.stringify({
             mux_upload_id: upload.id,
@@ -464,12 +545,15 @@ export function createMuxUploadHandler(
         }
         const claimed = saved.ok ? await readReservation(saved) : null;
         if (claimed) {
-          if (claimed.mux_upload_id !== upload.id) return reply(502, { error: 'Mux upload is unavailable' });
+          if (claimed.mux_upload_id !== upload.id) {
+            await cancelOrphanUpload(upload.id);
+            return reply(502, { error: 'Mux upload is unavailable' });
+          }
           reservation = claimed;
         } else {
           // A concurrent conditional write/unique conflict won. Re-read under
           // the caller's RLS and return the canonical upload, never create again.
-          reservation = await readReservation(await fetcher(reservationUrl, { headers: authHeaders }));
+          reservation = await readReservation(await supabaseFetch(reservationUrl, { headers: authHeaders }));
           if (!reservation?.mux_upload_id) {
             await cancelOrphanUpload(upload.id);
             return reply(502, { error: 'Mux upload is unavailable' });
@@ -483,7 +567,7 @@ export function createMuxUploadHandler(
         if (unavailableBeforeBinding) return unavailableBeforeBinding;
         const assetUrl = new URL(reservationUrl);
         assetUrl.searchParams.set('mux_upload_id', `eq.${upload.id}`);
-        const saved = await readReservation(await fetcher(assetUrl, {
+        const saved = await readReservation(await supabaseFetch(assetUrl, {
           method: 'PATCH', headers: writeHeaders,
           body: JSON.stringify({ mux_asset_id: upload.asset_id, mux_status: 'processing' }),
         }));

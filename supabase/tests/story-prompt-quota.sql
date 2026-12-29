@@ -245,6 +245,11 @@ BEGIN
 END $$;
 
 RESET ROLE;
+-- Cross-account retention runs in the cleanup worker, outside the caller's quota request.
+SET LOCAL ROLE service_role;
+SET LOCAL request.jwt.claims = '{"role":"service_role"}';
+SELECT public.purge_expired_story_prompt_requests();
+RESET ROLE;
 DO $$
 DECLARE
   deleted_rows bigint;

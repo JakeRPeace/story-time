@@ -110,7 +110,7 @@ const prior = record('camera', 'native', {
   readerId, state: 'draft', durationMs: 7000, media: { kind: 'file', relativePath: priorPath },
 });
 
-async function setup({ reuse = false, priorRecord = prior, nativePause = false, freeBytes = 950_000_000, route = false, params = { bookshelfId }, shelves = [shelf] } = {}) {
+async function setup({ reuse = false, priorRecord = prior, nativePause = false, freeBytes = 950_000_000, route = false, params = { bookshelfId }, shelves = [shelf], platformOS = 'ios' } = {}) {
   const readerShelves = shelves.map(item => ({ ...item, viewerRole: item.viewerRole ?? 'reader' }));
   const disk = new Disk('native', [[manifest, json(reuse ? [priorRecord] : [])],
     ...(reuse ? mediaPaths(priorRecord.media).map(path => [`document/${path}`, 'synthetic-prior-take']) : [])]);
@@ -152,7 +152,7 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
   const native = {
     AppState: { addEventListener: (_, fn) => { appListeners.add(fn); return { remove: () => appListeners.delete(fn) }; } },
     Alert: { alert: (...args) => dialogs.push(args) },
-    StyleSheet: { create: value => value }, Platform: { OS: 'ios' }, Keyboard: { dismiss() {} },
+    StyleSheet: { create: value => value }, Platform: { OS: platformOS }, Keyboard: { dismiss() {} },
     useWindowDimensions: () => ({ width: 390, height: 844 }),
     ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', ScrollView: 'ScrollView', KeyboardAvoidingView: 'KeyboardAvoidingView',
   };
@@ -202,7 +202,7 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     '@/lib/haptics': { hapticSuccess() {}, hapticLightImpact() {} },
     '@/lib/app-activity-guard': { useAppActivityGuard() {} },
     '@/lib/safe-area-content': { addSafeAreaInset: (padding, inset) => padding + Math.max(0, inset) },
-    '@/constants/theme': { Palette: {}, SpacingScale: {}, Radii: {}, FontFamily: {}, Shadows: {}, Tactile: {}, BookshelfMaxWidth: 560 },
+    '@/constants/theme': { Palette: {}, SpacingScale: {}, Radii: {}, FontFamily: {}, FontStyle: {}, Shadows: {}, Tactile: {}, BookshelfMaxWidth: 560 },
     '@/components/player/player-buttons': { PlayerButton: 'PlayerButton', PlayerLinkButton: 'PlayerLinkButton' },
     '@/components/record/draft-review': { DraftReview: 'DraftReview' },
     '@/components/record/bookshelf-picker': { BookshelfPicker: 'BookshelfPicker' },
@@ -218,6 +218,8 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
       usePressSpring: () => ({ onPressIn() {}, onPressOut() {}, animatedStyle: undefined }),
     },
     '@/components/record/permission-gate': { PermissionGate: 'PermissionGate' },
+    '@/components/parent-setup/profile-setup-card': { ProfileSetupCard: 'ProfileSetupCard' },
+    'expo-image': { Image: 'Image' },
   };
   const context = createContext({
     ...clock,
@@ -294,6 +296,10 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     async background() {
       for (const fn of appListeners) fn('background');
       if (holdSave) await settle(); else await api.waitForSave();
+    },
+    async appState(state, wait = false) {
+      for (const fn of appListeners) fn(state);
+      if (wait) await api.waitForSave(); else await settle();
     },
     async permissionLost() {
       nodes(cameraRenderer.tree).find(node => node.type === 'PermissionGate').props.onPermissionLost();

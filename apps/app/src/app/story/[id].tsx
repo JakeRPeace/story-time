@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams, useNavigation, usePreventRemove } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ReaderAvatar } from '@/components/bookshelf/story-card';
@@ -13,13 +13,30 @@ import { StoryNote } from '@/components/story-note';
 import { confirmStoryRemoval } from '@/components/confirm';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { FontFamily, Palette, MaxContentWidth, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
+import { FontFamily, FontStyle, Palette, MaxContentWidth, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
-import { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, useAppStories } from '@/data';
+import {
+  familyRepository,
+  invalidateLibraryRemoteCache,
+  normalizeStoryTitleInput,
+  shareStoryToBookshelf,
+  STORY_NOTE_MAX_LENGTH,
+  STORY_TITLE_MAX_LENGTH,
+  useAppStories,
+} from '@/data';
 import { reportClientFailure } from '@/data/client-failure-reporting';
 import { markStorySeen } from '@/data/story-seen-state';
-import { canDeleteStory, canEditStoryDetails, canEditStoryTitle, canUnlinkStoryFromBookshelf, displayStoryTitle, type StorySummary } from '@/data/story-repository';
+import {
+  canDeleteStory,
+  canEditStoryDetails,
+  canEditStoryTitle,
+  canUnlinkStoryFromBookshelf,
+  displayStoryTitle,
+  type LocalStoryRepository,
+  type StorySummary,
+  type StoryViewer,
+} from '@/data/story-repository';
 import { fixtureStoryRepository } from '@/data/story-repository';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 
@@ -33,14 +50,15 @@ function performPlayerBackAction(action: PlayerBackAction): void {
 function StoryPlayerBackGuard({
   storyId,
   bookshelfIdParam,
+  repository,
+  viewer,
 }: {
   storyId: string | undefined;
   bookshelfIdParam: unknown;
+  repository: LocalStoryRepository;
+  viewer: StoryViewer | null | undefined;
 }) {
   const navigation = useNavigation();
-  const { repository } = useAppStories();
-  const { session } = useAuth();
-  const viewer = resolveStoryViewer(session);
   const [released, setReleased] = useState(false);
 
   const resolveBackAction = useCallback(() => {
@@ -72,11 +90,10 @@ function StoryPlayerBackGuard({
   });
 
   useEffect(() => {
-    setPlayerBackPreventionReleaser(() => {
+    return setPlayerBackPreventionReleaser(() => {
       setReleased(true);
       disablePrevention();
     });
-    return () => setPlayerBackPreventionReleaser(null);
   }, [disablePrevention]);
 
   return null;
@@ -112,6 +129,11 @@ export default function StoryPlayerScreen() {
   const [removeError, setRemoveError] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [storyRetryBusy, setStoryRetryBusy] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareBusyId, setShareBusyId] = useState<string>();
+  const [shareMessage, setShareMessage] = useState('');
+  const [shareError, setShareError] = useState('');
+  const shareBusyRef = useRef(false);
   const { session, provider: authProvider, status: authStatus, authLoadError, refresh } = useAuth();
   const libraryViewer = resolveStoryViewer(session);
   const bookshelves = libraryViewer ? repository.listBookshelves(libraryViewer) : [];
@@ -140,7 +162,35 @@ export default function StoryPlayerScreen() {
   const showNoteEditor = !isStoryTime && Boolean(viewer && story?.noteEditable && canEditStoryDetails(story, viewer));
   const showNoteReadonly = !isStoryTime && Boolean(viewer && story?.noteEditable && !canEditStoryDetails(story, viewer));
   const showRemoveAction = !isStoryTime && Boolean(viewer && bookshelf && story && (canDeleteStory(story, viewer) || canUnlinkStoryFromBookshelf(story, viewer, hosted)));
-  const showOwnerControls = showTitleEditor || showNoteEditor || showNoteReadonly || showRemoveAction;
+  const otherOwnedBookshelves = !isStoryTime && viewer && bookshelf?.viewerRole === 'parent' && story
+    ? bookshelves.filter((item) => item.viewerRole === 'parent' && item.id !== bookshelf.id)
+    : [];
+  const showShareAction = Boolean(otherOwnedBookshelves.length > 0 && story && bookshelf && viewer && !isStoryTime);
+  const showOwnerControls = showTitleEditor || showNoteEditor || showNoteReadonly || showShareAction || showRemoveAction;
+
+  const shareToBookshelf = async (targetShelf: { id: string; name: string }) => {
+    if (!story || !bookshelf || !viewer || shareBusyRef.current) return;
+    shareBusyRef.current = true;
+    setShareBusyId(targetShelf.id);
+    setShareError('');
+    setShareMessage('');
+    try {
+      if (hosted) {
+        await familyRepository.shareStories(bookshelf.id, targetShelf.id, [story.id]);
+      } else {
+        await shareStoryToBookshelf(story.id, targetShelf.id, viewer);
+      }
+      invalidateLibraryRemoteCache();
+      await retryLoad();
+      setShareMessage(`Added to ${targetShelf.name}.`);
+    } catch (error) {
+      reportClientFailure({ source: 'story.load', phase: 'shareStory', error });
+      setShareError('We couldn’t add this Story to that Bookshelf. Try again.');
+    } finally {
+      shareBusyRef.current = false;
+      setShareBusyId(undefined);
+    }
+  };
 
   const retryStoryLoad = async () => {
     if (storyRetryBusy) return;
@@ -184,14 +234,18 @@ export default function StoryPlayerScreen() {
 
   return (
     <ThemedView style={styles.screen}>
-      <StoryPlayerBackGuard storyId={id} bookshelfIdParam={requestedBookshelfId} />
+      <StoryPlayerBackGuard storyId={id} bookshelfIdParam={requestedBookshelfId} repository={repository} viewer={libraryViewer} />
       <SafeAreaView style={styles.screen} edges={['left', 'right']}>
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom) },
-          ]}>
+        <KeyboardAvoidingView
+          style={styles.screen}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <ScrollView
+            style={styles.scroll}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom) },
+            ]}>
           <View style={styles.content}>
             {removedStory ? (
               <View style={styles.meta}>
@@ -281,6 +335,44 @@ export default function StoryPlayerScreen() {
                           Only the Reader who recorded this Story can change its note.
                         </ThemedText>
                       )}
+                      {showShareAction && story && libraryViewer && (
+                        <View style={styles.shareSection}>
+                          <PlayerButton
+                            label={shareOpen ? 'Hide Bookshelves' : 'Add to another Bookshelf'}
+                            testID="story-share-toggle"
+                            variant="onMediaSecondary"
+                            onPress={() => {
+                              setShareOpen((current) => !current);
+                              setShareError('');
+                              setShareMessage('');
+                            }}
+                          />
+                          {shareOpen && (
+                            <View style={styles.shareList}>
+                              {otherOwnedBookshelves.map((targetShelf) => {
+                                const alreadyLinked = Boolean(repository.getStory(story.id, libraryViewer, targetShelf.id));
+                                const busyHere = shareBusyId === targetShelf.id;
+                                return (
+                                  <PlayerButton
+                                    key={targetShelf.id}
+                                    label={alreadyLinked
+                                      ? `Already on ${targetShelf.name}`
+                                      : busyHere
+                                        ? 'Adding…'
+                                        : `Add to ${targetShelf.name}`}
+                                    testID={`story-share-target-${targetShelf.id}`}
+                                    variant="onMediaSecondary"
+                                    disabled={alreadyLinked || Boolean(shareBusyId)}
+                                    onPress={() => void shareToBookshelf(targetShelf)}
+                                  />
+                                );
+                              })}
+                            </View>
+                          )}
+                          {shareMessage ? <ThemedText accessibilityLiveRegion="polite">{shareMessage}</ThemedText> : null}
+                          {shareError ? <ThemedText accessibilityLiveRegion="polite">{shareError}</ThemedText> : null}
+                        </View>
+                      )}
                       {showRemoveAction && viewer && bookshelf && (
                         <>
                           <PlayerButton
@@ -341,6 +433,7 @@ export default function StoryPlayerScreen() {
             ))}
           </View>
         </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </ThemedView>
   );
@@ -362,8 +455,10 @@ function StoryTitleEditor({ currentTitle, onSave }: {
         testID="story-title-edit-input"
         accessibilityLabel="Story title"
         placeholder="Give your Story a name"
+        placeholderTextColor={Palette.muted}
+        selectionColor={Palette.moss}
         value={value}
-        onChangeText={(next) => setValue(Array.from(next).slice(0, STORY_TITLE_MAX_LENGTH).join(''))}
+        onChangeText={(next) => setValue(Array.from(normalizeStoryTitleInput(next)).slice(0, STORY_TITLE_MAX_LENGTH).join(''))}
         editable={!busy}
         maxLength={STORY_TITLE_MAX_LENGTH}
         style={styles.titleInput}
@@ -409,6 +504,8 @@ function StoryNoteEditor({ currentNote, onSave }: {
         testID="story-note-edit-input"
         accessibilityLabel="Note to your listener (optional)"
         placeholder="Add a note for this Story"
+        placeholderTextColor={Palette.muted}
+        selectionColor={Palette.moss}
         value={value}
         onChangeText={(next) => {
           setValue(Array.from(next).slice(0, STORY_NOTE_MAX_LENGTH).join(''));
@@ -486,12 +583,18 @@ const styles = StyleSheet.create({
     lineHeight: 32,
   },
   theatreBookSubtitle: {
-    fontFamily: FontFamily.bodyItalic,
+    ...FontStyle.bodyItalic,
     color: Palette.playerMuted,
   },
   theatreReadBy: {
     fontFamily: FontFamily.body,
     color: Palette.playerMuted,
+  },
+  shareSection: {
+    gap: SpacingScale.sm,
+  },
+  shareList: {
+    gap: SpacingScale.sm,
   },
   meta: {
     gap: SpacingScale.md,

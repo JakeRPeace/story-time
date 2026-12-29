@@ -26,7 +26,8 @@ export type SupabaseBookshelfRecord = {
 
 export type SupabaseStoryRecord = {
   id: string;
-  created_by?: string;
+  created_by?: string | null;
+  reader_display_name?: string | null;
   story_type: 'book-reading' | 'personal';
   title: string | null;
   note?: string | null;
@@ -72,6 +73,7 @@ export function mapStoryRecord(row: SupabaseStoryRecord): StorySummary {
   const prompt = normalizeStoryFallbackTitle(row.prompt);
   const fallbackTitle = row.story_type === 'personal' ? prompt ?? PERSONAL_STORY_FALLBACK_TITLE : bookTitle;
   const title = displayStoryTitle(storedTitle, fallbackTitle);
+  const snapshotReaderName = nonBlank(row.reader_display_name);
 
   return {
     id: row.id,
@@ -84,8 +86,8 @@ export function mapStoryRecord(row: SupabaseStoryRecord): StorySummary {
     title,
     ...(row.story_type === 'book-reading' && bookTitle ? { bookTitle } : {}),
     author: nonBlank(row.author),
-    readerName: READER_FALLBACK_NAME,
-    readerNameMissing: true,
+    readerName: snapshotReaderName ?? READER_FALLBACK_NAME,
+    readerNameMissing: !snapshotReaderName,
     createdAt: row.created_at,
   };
 }

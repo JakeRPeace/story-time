@@ -28,8 +28,19 @@ export async function preparePickedChildPhoto(): Promise<Uint8Array | null> {
     quality: 1,
     exif: false,
   }));
-  if (picked.canceled || !picked.assets[0]?.uri) return null;
-  const saved = await manipulateAsync(picked.assets[0].uri, [{ resize: { width: MAX_EDGE } }], {
+  const asset = picked.assets?.[0];
+  if (picked.canceled || !asset?.uri) return null;
+  const actions = [];
+  const width = asset.width;
+  const height = asset.height;
+  if (typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0) {
+    if (Math.max(width, height) > MAX_EDGE) {
+      actions.push(width >= height ? { resize: { width: MAX_EDGE } } : { resize: { height: MAX_EDGE } });
+    }
+  } else {
+    actions.push({ resize: { width: MAX_EDGE } });
+  }
+  const saved = await manipulateAsync(asset.uri, actions, {
     compress: 0.82,
     format: SaveFormat.JPEG,
     base64: true,

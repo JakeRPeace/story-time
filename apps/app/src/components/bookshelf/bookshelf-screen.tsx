@@ -18,7 +18,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { StoryReveal } from '@/components/ui/motion';
 import { PaperWash } from '@/components/ui/paper-wash';
-import { BookshelfMaxWidth, FontFamily, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
+import { BookshelfMaxWidth, FontStyle, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
@@ -33,7 +33,9 @@ import {
   useAppStories,
 } from '@/data';
 import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
-import { EMPTY_SEEN_STORIES, getCachedSeenStoryIds, isStoryNewForViewer, loadSeenStoryIds } from '@/data/story-seen-state';
+import { readerInvitationRepository } from '@/data/reader-invitation-repository';
+import { people as fixturePeople, readerRelationships as fixtureRelationships } from '@/fixtures/family';
+import { EMPTY_SEEN_STORIES, getCachedSeenStoryIds, getCachedSeenWatermark, isStoryNewForViewer, loadSeenStoryIds } from '@/data/story-seen-state';
 import {
   dismissDraftReminder,
   DRAFT_EXPIRY_COPY,
@@ -43,6 +45,7 @@ import {
   shouldShowDraftExpiryRow,
 } from '@/data/draft-expiry-notice';
 import { DevLoginPanel } from '@/components/dev/optional-dev-login';
+import { ProfileSetupCard } from '@/components/parent-setup/profile-setup-card';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 
 const { Platform, Pressable, ScrollView, StyleSheet, View } = ReactNative;
@@ -61,11 +64,44 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
   const [reminderDismissal, setReminderDismissal] = useState<{ draftId: string; dismissed: boolean } | null>(null);
   const [storyTime, setStoryTime] = useState(false);
   const [seenStories, setSeenStories] = useState<Readonly<Record<string, true>>>(EMPTY_SEEN_STORIES);
+  const [seenLoadedFor, setSeenLoadedFor] = useState<string>('');
   const { session, provider: authProvider, status: authStatus, authLoadError, refresh } = useAuth();
   const viewer = useMemo(() => resolveStoryViewer(session, bookshelfId), [session, bookshelfId]);
   const reader = viewer ? session?.identity : undefined;
   const bookshelf = viewer ? storyRepository.getBookshelf(bookshelfId, viewer) : undefined;
   const capabilities = resolveBookshelfCapabilities(bookshelf, viewer);
+  const [hostedReaders, setHostedReaders] = useState<{ bookshelfId: string; readers: { id: string; displayName: string }[] }>();
+  useEffect(() => {
+    if (authProvider !== 'supabase' || !capabilities.canManageReaders || !bookshelf?.id) return;
+    let cancelled = false;
+    void readerInvitationRepository.listForBookshelf(bookshelf.id)
+      .then((rows) => {
+        if (cancelled) return;
+        const active = rows
+          .filter((row) => row.status === 'active' && row.readerId)
+          .map((row) => ({ id: row.readerId!, displayName: row.displayName?.trim() || row.email || 'Reader' }));
+        setHostedReaders({ bookshelfId: bookshelf.id, readers: active });
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [authProvider, capabilities.canManageReaders, bookshelf?.id]);
+  const availableRecoveredReaders = useMemo(() => {
+    if (!bookshelf) return [];
+    if (authProvider !== 'supabase') {
+      return fixturePeople
+        .filter((person) => fixtureRelationships.some((rel) =>
+          rel.personId === person.id && rel.bookshelfId === bookshelf.id && rel.status === 'active'))
+        .map((person) => ({ id: person.id, displayName: person.displayName.trim() }));
+    }
+    const map = new Map<string, { id: string; displayName: string }>();
+    if (reader && capabilities.canRecordStory) {
+      map.set(reader.id, { id: reader.id, displayName: reader.displayName?.trim() || 'You' });
+    }
+    if (hostedReaders?.bookshelfId === bookshelf.id) {
+      for (const item of hostedReaders.readers) map.set(item.id, item);
+    }
+    return [...map.values()];
+  }, [authProvider, bookshelf, capabilities.canRecordStory, hostedReaders, reader]);
   const allStories = bookshelf && viewer ? storyRepository.listStories(bookshelf.id, viewer) : [];
   const stories = readerId && capabilities.canViewAllStories ? allStories.filter((story) => story.readerId === readerId) : allStories;
   const canUseStoryTime = Boolean(bookshelf && viewer && capabilities.canViewAllStories && !readerId && stories.length > 0);
@@ -73,9 +109,11 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
   const showReadersAction = capabilities.canManageReaders && isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS);
   const showRecordAction = Boolean(reader && capabilities.canRecordStory && stories.length > 0);
   const newStoryIds: Record<string, true> = {};
-  if (capabilities.canViewAllStories && viewer) {
+  const seenLoaded = Boolean(viewer && seenLoadedFor === viewer.id);
+  const seenWatermark = seenLoaded && viewer ? getCachedSeenWatermark(viewer.id) : undefined;
+  if (capabilities.canViewAllStories && seenLoaded && viewer) {
     for (const story of stories) {
-      if (isStoryNewForViewer(story, viewer.id, seenStories)) newStoryIds[story.id] = true;
+      if (isStoryNewForViewer(story, viewer.id, seenStories, seenWatermark)) newStoryIds[story.id] = true;
     }
   }
   const savedLocation = Platform.OS === 'web' ? 'in this browser' : 'on this phone';
@@ -119,7 +157,7 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
       isParent: capabilities.canManage,
     })
     : null;
-  const expiryDays = draft && reader && draft.readerId === reader.id && !capabilities.canManage
+  const expiryDays = draft && reader && draft.readerId === reader.id
     ? draftExpiryDays(draft, noticeNow)
     : undefined;
 
@@ -142,8 +180,13 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
       let active = true;
       setSeenStories(getCachedSeenStoryIds(viewer.id));
       void loadSeenStoryIds(viewer.id).then((ids) => {
-        if (active) setSeenStories(ids);
-      }).catch(() => {});
+        if (active) {
+          setSeenStories(ids);
+          setSeenLoadedFor(viewer.id);
+        }
+      }).catch(() => {
+        if (active) setSeenLoadedFor(viewer.id);
+      });
       return () => { active = false; };
     }, [viewer]),
   );
@@ -240,9 +283,34 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
     setBusy(true);
     setError(false);
     try {
-      await assignRecoveredRecordingReader(id, readerId);
+      await assignRecoveredRecordingReader(
+        id,
+        readerId,
+        authProvider === 'supabase' ? availableRecoveredReaders.map((item) => item.id) : undefined,
+      );
     } catch (error) { reportClientFailure({ source: 'library.local', phase: 'recoverRecording', error }); setError(true); }
     finally { finishing.current = false; setBusy(false); }
+  }
+
+  if (authProvider === 'supabase' && session && session.identity.profileComplete === false) {
+    return (
+      <ThemedView style={styles.screen}>
+        <PaperWash />
+        <SafeAreaView style={styles.screen} edges={['left', 'right']}>
+          <ScrollView
+            style={styles.scroll}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom) },
+            ]}>
+            <View style={styles.content}>
+              <ProfileSetupCard userId={session.identity.id} />
+            </View>
+          </ScrollView>
+        </SafeAreaView>
+      </ThemedView>
+    );
   }
 
   if (storyTimeActive && bookshelf) {
@@ -387,7 +455,7 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
                       accessibilityState={{ selected: !storyTimeActive }}
                       onPress={() => setStoryTime(false)}
                       style={[styles.modeOption, !storyTimeActive && styles.modeOptionSelected]}>
-                      <ThemedText type="smallBold" style={[styles.modeOptionText, !storyTimeActive && styles.modeOptionTextSelected]}>
+                      <ThemedText type="smallBold" maxFontSizeMultiplier={1.35} style={[styles.modeOptionText, !storyTimeActive && styles.modeOptionTextSelected]}>
                         Adult View
                       </ThemedText>
                     </Pressable>
@@ -397,7 +465,7 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
                       accessibilityState={{ selected: storyTimeActive }}
                       onPress={() => setStoryTime(true)}
                       style={[styles.modeOption, storyTimeActive && styles.modeOptionSelected]}>
-                      <ThemedText type="smallBold" style={[styles.modeOptionText, storyTimeActive && styles.modeOptionTextSelected]}>
+                      <ThemedText type="smallBold" maxFontSizeMultiplier={1.35} style={[styles.modeOptionText, storyTimeActive && styles.modeOptionTextSelected]}>
                         Story Time
                       </ThemedText>
                     </Pressable>
@@ -471,6 +539,7 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
                         record={record}
                         number={index + 1}
                         signedInReaderId={reader?.id}
+                        availableReaders={availableRecoveredReaders}
                         busy={busy}
                         discardBlocked={needsCheck}
                         onAssignReader={(readerId) => void handleAssignReader(record.id, readerId)}
@@ -646,14 +715,14 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.card,
   },
   modeOptionText: {
+    ...FontStyle.bodyMedium,
     color: Palette.meadowInk,
     fontSize: 14,
-    fontWeight: '500',
     lineHeight: 18,
   },
   modeOptionTextSelected: {
+    ...FontStyle.bodySemiBold,
     color: Palette.leaf,
-    fontWeight: '600',
   },
   actionBar: {
     flexDirection: 'row',
@@ -697,7 +766,7 @@ const styles = StyleSheet.create({
   },
   draftNoticeTitle: {
     color: Palette.meadowInk,
-    fontFamily: FontFamily.bodySemiBold,
+    ...FontStyle.bodySemiBold,
     fontSize: 16,
     lineHeight: 24,
   },

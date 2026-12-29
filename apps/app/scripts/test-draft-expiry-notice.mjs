@@ -92,7 +92,8 @@ assert.equal(draftNotice(ordinaryDraft(168), baseNow, {
   dismissedReminderIds: ['local-draft-a'],
 }), null);
 assert.equal(draftNotice(ordinaryDraft(168), baseNow, { ...ownerOptions, viewerIsOwner: false }), null);
-assert.equal(draftNotice(ordinaryDraft(168), baseNow, { ...ownerOptions, isParent: true }), null);
+assert.deepEqual(draftNotice(ordinaryDraft(168), baseNow, { ...ownerOptions, isParent: true }), { kind: 'reminder' });
+assert.deepEqual(draftNotice(ordinaryDraft(264), baseNow, { ...ownerOptions, isParent: true }), { kind: 'expiry', daysLeft: 3 });
 assert.equal(draftNotice(ordinaryDraft(168, { recovered: true }), baseNow, ownerOptions), null);
 assert.equal(draftNotice(ordinaryDraft(168, { restoredAt: created(168) }), baseNow, ownerOptions), null);
 assert.equal(draftNotice(ordinaryDraft(168, { state: 'finished' }), baseNow, ownerOptions), null);

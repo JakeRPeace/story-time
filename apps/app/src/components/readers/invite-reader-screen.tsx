@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 
 import type { BookshelfSummary } from '@/data/story-repository';
@@ -75,11 +75,13 @@ export function InviteReaderScreen({
     });
   }
 
+  const sendingRef = useRef(false);
   async function sendInvitation() {
     setAttemptedSend(true);
     setError('');
-    if (!normalizedEmail || !isValidEmail(normalizedEmail) || !selectedBookshelves.length || !available || sending) return;
+    if (!normalizedEmail || !isValidEmail(normalizedEmail) || !selectedBookshelves.length || !available || sendingRef.current || sending) return;
 
+    sendingRef.current = true;
     setSending(true);
     try {
       await onSend({
@@ -93,6 +95,7 @@ export function InviteReaderScreen({
         ? cause.message
         : 'We couldn’t send this invitation. No access was changed. Try again.');
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   }
@@ -170,6 +173,7 @@ export function InviteReaderScreen({
                 onChangeText={setName}
                 placeholder="Reader’s name"
                 placeholderTextColor={Palette.muted}
+                maxLength={80}
                 accessibilityLabel="Reader’s name, optional"
                 accessibilityHint="Enter the name to show in the invitation"
                 returnKeyType="next"
@@ -189,6 +193,7 @@ export function InviteReaderScreen({
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
+                maxLength={320}
                 accessibilityLabel="Email address, required"
                 accessibilityHint={emailError ?? 'Enter the email address where the invitation will be sent'}
                 aria-invalid={!!emailError}

@@ -1,5 +1,5 @@
 export async function confirmDismissPendingCheck(): Promise<boolean> {
-  return window.confirm("Dismiss this check?\nThe unsaved recording will be deleted from this phone. This can’t be undone.");
+  return window.confirm("Dismiss this check?\nThe unsaved recording will be deleted from this browser. This can’t be undone.");
 }
 
 export async function confirmKeepRecovered(): Promise<boolean> {
@@ -27,7 +27,7 @@ export async function confirmStartFresh(): Promise<boolean> {
 }
 
 export async function confirmRemoveReader(name: string): Promise<boolean> {
-  return window.confirm(`Remove ${name}?\nThey will no longer be able to add Stories to this Bookshelf.`);
+  return window.confirm(`Remove ${name}?\nThey will immediately lose access to this Bookshelf and their past Stories here.`);
 }
 
 export async function confirmStoryRemoval(title: string, isParent: boolean, canRestore = true): Promise<boolean> {

@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/auth-provider';
@@ -18,6 +18,8 @@ import { PaperWash } from '@/components/ui/paper-wash';
 import { BookshelfMaxWidth, FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
 import { familyRepository, invalidateLibraryRemoteCache, useAppStories } from '@/data';
 import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
+import { clearChildPhotoUrlCache } from '@/data/child-photo-storage';
+import { clearSeenStoryCache } from '@/data/story-seen-state';
 import type { BookshelfSummary } from '@/data/story-repository';
 import { isValidFamilyName, normalizeFamilyName, type FamilyAvatarKey } from '@/domain/family-setup';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
@@ -41,6 +43,11 @@ export function ParentSettingsScreen() {
   const [profileError, setProfileError] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState(false);
+  const [confirmingDeleteAccount, setConfirmingDeleteAccount] = useState(false);
+  const [deleteMyStories, setDeleteMyStories] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteAccountError, setDeleteAccountError] = useState('');
+  const deleteAccountBusyRef = useRef(false);
 
   const cleanProfileName = normalizeFamilyName(profileName);
 
@@ -87,16 +94,41 @@ export function ParentSettingsScreen() {
     }
   }
 
+  async function handleDeleteAccount() {
+    if (!session || provider !== 'supabase' || deleteAccountBusyRef.current) return;
+    deleteAccountBusyRef.current = true;
+    setDeletingAccount(true);
+    setDeleteAccountError('');
+    try {
+      await familyRepository.deleteMyAccount({ deleteMyStories });
+      clearChildPhotoUrlCache();
+      clearSeenStoryCache();
+      invalidateLibraryRemoteCache();
+      await signOut().catch(() => {});
+      router.replace('/');
+    } catch (cause) {
+      setDeleteAccountError(cause instanceof Error ? cause.message : 'We couldn’t delete your account. Try again.');
+    } finally {
+      deleteAccountBusyRef.current = false;
+      setDeletingAccount(false);
+    }
+  }
+
   return (
     <View style={styles.screen}>
       <PaperWash />
-      <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
-        <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom) },
-          ]}>
+      <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
+        <KeyboardAvoidingView
+          style={styles.safeArea}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <ScrollView
+            style={styles.scroll}
+            keyboardShouldPersistTaps="handled"
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom) },
+            ]}>
           <View style={styles.content}>
             <View style={styles.headerRow}>
               <View style={styles.heading}>
@@ -243,10 +275,74 @@ export function ParentSettingsScreen() {
                     />
                   ) : null}
                 </View>
+
+                {provider === 'supabase' && status === 'signed-in' ? (
+                  <BookplateCard style={styles.profileCard} testID="delete-account-section">
+                    <ThemedText type="cardTitle">Delete Account</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      Permanently delete your account. Any Bookshelves you own are deleted too.
+                    </ThemedText>
+                    {!confirmingDeleteAccount ? (
+                      <PlayerButton
+                        label="Delete Account"
+                        testID="delete-account-button"
+                        variant="destructiveQuiet"
+                        disabled={deletingAccount || signingOut || savingProfile}
+                        onPress={() => {
+                          setConfirmingDeleteAccount(true);
+                          setDeleteAccountError('');
+                        }}
+                      />
+                    ) : (
+                      <View style={styles.deleteConfirm}>
+                        <ThemedText type="subtitle" accessibilityRole="header">Delete your account?</ThemedText>
+                        <ThemedText type="small">
+                          Your profile and sign-in access will be removed permanently, and any Bookshelves you own will be deleted. By default, Stories you read for other families stay on those Bookshelves.
+                        </ThemedText>
+                        <Pressable
+                          testID="delete-account-include-stories"
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: deleteMyStories }}
+                          onPress={() => setDeleteMyStories((current) => !current)}
+                          style={styles.checkboxRow}>
+                          <View style={[styles.checkboxBox, deleteMyStories && styles.checkboxBoxChecked]}>
+                            {deleteMyStories ? <View style={styles.checkmark} /> : null}
+                          </View>
+                          <ThemedText type="small" style={styles.checkboxLabel}>Also delete my Stories</ThemedText>
+                        </Pressable>
+                        {deleteAccountError ? (
+                          <NoticeBanner tone="error">
+                            <ThemedText type="small" style={styles.errorText}>{deleteAccountError}</ThemedText>
+                          </NoticeBanner>
+                        ) : null}
+                        <View style={styles.profileActions}>
+                          <PlayerButton
+                            label="Cancel"
+                            testID="cancel-delete-account"
+                            variant="onMediaSecondary"
+                            disabled={deletingAccount}
+                            onPress={() => {
+                              setConfirmingDeleteAccount(false);
+                              setDeleteAccountError('');
+                            }}
+                          />
+                          <PlayerButton
+                            label={deletingAccount ? 'Deleting…' : 'Delete Account'}
+                            testID="confirm-delete-account"
+                            variant="destructive"
+                            disabled={deletingAccount}
+                            onPress={() => { void handleDeleteAccount(); }}
+                          />
+                        </View>
+                      </View>
+                    )}
+                  </BookplateCard>
+                ) : null}
               </>
             )}
           </View>
         </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -285,6 +381,7 @@ function ChildSettingsRow({ child }: { child: BookshelfSummary }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Palette.parchment },
   safeArea: { flex: 1 },
+  scroll: { flex: 1 },
   scrollContent: {
     alignItems: 'center',
     paddingHorizontal: SpacingScale.gutter,
@@ -330,4 +427,45 @@ const styles = StyleSheet.create({
     gap: SpacingScale.sm,
   },
   errorText: { color: Palette.errorInk },
+  deleteConfirm: {
+    gap: SpacingScale.sm,
+    padding: SpacingScale.md,
+    borderWidth: 1,
+    borderColor: Palette.errorRule,
+    borderRadius: 12,
+    backgroundColor: Palette.errorTint,
+  },
+  checkboxRow: {
+    minHeight: SpacingScale.touchTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SpacingScale.sm,
+  },
+  checkboxBox: {
+    width: 22,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: Palette.insetTopBorder,
+    borderRadius: 6,
+    backgroundColor: Palette.card,
+  },
+  checkboxBoxChecked: {
+    borderColor: Palette.errorInk,
+    backgroundColor: Palette.errorInk,
+  },
+  checkmark: {
+    width: 6,
+    height: 11,
+    marginBottom: 2,
+    borderRightWidth: 2,
+    borderBottomWidth: 2,
+    borderColor: Palette.card,
+    transform: [{ rotate: '45deg' }],
+  },
+  checkboxLabel: {
+    flex: 1,
+    color: Palette.inkStrong,
+  },
 });

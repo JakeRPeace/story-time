@@ -68,7 +68,7 @@ export function draftNotice(
   now: number | Date,
   options: DraftNoticeOptions,
 ): DraftNotice | null {
-  if (!options.viewerIsOwner || options.isParent || draft.recovered || draft.restoredAt || draft.state !== 'draft'
+  if (!options.viewerIsOwner || draft.recovered || draft.restoredAt || draft.state !== 'draft'
     || !draftHasTake(draft)) {
     return null;
   }

@@ -13,7 +13,7 @@ import { assertHostedMediaSource } from './hosted-preview';
 import { reportClientFailure, safeOperationError, withFailurePhase } from './client-failure-reporting';
 import { muxUploader } from './mux-upload';
 import { MUX_PUBLICATION_TIMEOUT_CAMERA_MS, MUX_PUBLICATION_TIMEOUT_SAMPLE_MS, STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_MAX_SEGMENTS, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload, type StoryPublishResult } from './story-media';
-import { READER_FALLBACK_NAME } from './story-summary';
+import { displayStoryTitle, normalizeStoryFallbackTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
 
 const STORY_COLUMNS = 'id, created_by, story_type, title, note, book_title, author, prompt, created_at, media_paths';
 const BOOKSHELF_COLUMNS = 'id, child_name, owner_id, child:children!children_bookshelf_id_fkey(id, name, avatar_key, photo_path)';
@@ -85,12 +85,40 @@ async function readerProfileMap(client: Awaited<ReturnType<typeof getSupabaseCli
   }
 }
 
+async function addSnapshotReaderNames(
+  client: Awaited<ReturnType<typeof getSupabaseClient>>,
+  rows: SupabaseStoryRecord[],
+): Promise<SupabaseStoryRecord[]> {
+  const missingCreatorIds = [...new Set(rows.filter((row) => !row.created_by).map((row) => row.id))];
+  if (!missingCreatorIds.length) return rows;
+  try {
+    const { data, error } = await client.from('stories')
+      .select('id, reader_display_name')
+      .in('id', missingCreatorIds);
+    // Keep pre-migration-0029 hosted projects working until reader_display_name exists.
+    if (error) {
+      if (error.code === '42703') return rows;
+      return rows;
+    }
+    const names = new Map(
+      (data ?? []).flatMap((item: { id?: unknown; reader_display_name?: unknown }) =>
+        typeof item.id === 'string' && typeof item.reader_display_name === 'string' && item.reader_display_name.trim()
+          ? [[item.id, item.reader_display_name.trim()] as const]
+          : []),
+    );
+    return rows.map((row) => row.created_by ? row : { ...row, reader_display_name: names.get(row.id) ?? row.reader_display_name });
+  } catch {
+    return rows;
+  }
+}
+
 function applyReaderProfile(summary: StorySummary, profile?: SupabaseReaderProfile): StorySummary {
   const readerName = profile?.display_name.trim();
+  const hasSnapshot = !summary.readerNameMissing && summary.readerName.trim().length > 0;
   return {
     ...summary,
-    readerName: readerName || READER_FALLBACK_NAME,
-    readerNameMissing: !readerName,
+    readerName: readerName || (hasSnapshot ? summary.readerName : READER_FALLBACK_NAME),
+    readerNameMissing: !readerName && !hasSnapshot,
     ...(isFamilyAvatarKey(profile?.avatar_key) ? { readerAvatarKey: profile.avatar_key } : {}),
   };
 }
@@ -229,9 +257,17 @@ async function playableStory(row: SupabaseStoryRecord, profile?: SupabaseReaderP
   if (row.media_provider === 'mux') {
     const refreshPlayback = async () => {
       try {
+        const receivedAt = Date.now();
         const client = await getSupabaseClient();
         const { data, error } = await client.functions.invoke('mux-playback-token', { body: { storyId: row.id } });
-        const expiresAt = data?.expiresAt;
+        const rawExpiresAt = data?.expiresAt;
+        const ttlSeconds = typeof data?.ttlSeconds === 'number' && Number.isFinite(data.ttlSeconds) && data.ttlSeconds > 0
+          ? data.ttlSeconds
+          : undefined;
+        // Prefer server-issued TTL normalized to client clock to prevent device clock skew.
+        const expiresAt = ttlSeconds !== undefined
+          ? receivedAt + Math.max(1, ttlSeconds - 45) * 1000
+          : rawExpiresAt;
         if (error || typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) throw new Error();
         // `sources` is the ordered list for a multi-segment Story; `source` is the single asset.
         const candidates: unknown = data.sources !== undefined ? data.sources : [data.source];
@@ -247,8 +283,12 @@ async function playableStory(row: SupabaseStoryRecord, profile?: SupabaseReaderP
         throw new Error('Could not open this Story media');
       }
     };
-    const signed = await refreshPlayback();
-    return { ...summary, playbackSource: signed.source, playbackExpiresAt: signed.expiresAt, refreshPlayback };
+    try {
+      const signed = await refreshPlayback();
+      return { ...summary, playbackSource: signed.source, playbackExpiresAt: signed.expiresAt, refreshPlayback };
+    } catch {
+      return { ...summary, playbackSource: undefined, playbackExpiresAt: 0, playbackSigningFailed: true, refreshPlayback };
+    }
   }
   if (!row.media_paths?.length) return summary;
   const paths = row.media_paths;
@@ -266,8 +306,12 @@ async function playableStory(row: SupabaseStoryRecord, profile?: SupabaseReaderP
       throw new Error('Could not open this Story media');
     }
   };
-  const signed = await refreshPlayback();
-  return { ...summary, playbackSource: signed.source, playbackExpiresAt: signed.expiresAt, refreshPlayback };
+  try {
+    const signed = await refreshPlayback();
+    return { ...summary, playbackSource: signed.source, playbackExpiresAt: signed.expiresAt, refreshPlayback };
+  } catch {
+    return { ...summary, playbackSource: undefined, playbackExpiresAt: 0, playbackSigningFailed: true, refreshPlayback };
+  }
 }
 
 export const supabaseStoryRepository: StoryRepository & { publishStory(upload: StoryMediaUpload): Promise<StoryPublishResult> } = {
@@ -400,8 +444,11 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       const storyValue = (link as SupabaseStoryLinkRecord).stories;
       return Array.isArray(storyValue) ? storyValue[0] : storyValue;
     }).filter((row): row is SupabaseStoryRecord => !!row);
-    const profiles = await readerProfileMap(client, rows);
-    return rows
+    const [enrichedRows, profiles] = await Promise.all([
+      addSnapshotReaderNames(client, rows),
+      readerProfileMap(client, rows),
+    ]);
+    return enrichedRows
       .map((row) => applyReaderProfile(mapStoryRecord(row), profiles.get(row.created_by ?? '')))
       .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
   },
@@ -422,8 +469,9 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       const row = Array.isArray(linked?.stories) ? linked.stories[0] : linked?.stories;
       if (!row) return undefined;
       const [playableRow] = await addMuxProviders(client, [row], !row.media_paths?.length);
-      const profiles = await readerProfileMap(client, [playableRow]);
-      return playableStory(playableRow, profiles.get(playableRow.created_by ?? ''));
+      const [enrichedRow] = await addSnapshotReaderNames(client, [playableRow]);
+      const profiles = await readerProfileMap(client, [enrichedRow]);
+      return playableStory(enrichedRow, profiles.get(enrichedRow.created_by ?? ''));
     }
     const { data, error } = await client
       .from('stories')
@@ -434,8 +482,9 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     if (error) throw new Error('Could not load this Story');
     if (!data) return undefined;
     const [playableRow] = await addMuxProviders(client, [data], !data.media_paths?.length);
-    const profiles = await readerProfileMap(client, [playableRow]);
-    return playableStory(playableRow, profiles.get(playableRow.created_by ?? ''));
+    const [enrichedRow] = await addSnapshotReaderNames(client, [playableRow]);
+    const profiles = await readerProfileMap(client, [enrichedRow]);
+    return playableStory(enrichedRow, profiles.get(enrichedRow.created_by ?? ''));
   },
 
   async publishStory(upload): Promise<StoryPublishResult> {
@@ -600,16 +649,64 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
   async listDeletedStories(viewer: StoryViewer): Promise<DeletedStorySummary[]> {
     if (viewer?.role !== 'reader' && viewer?.role !== 'parent') return [];
     const client = await getSupabaseClient();
-    const { data, error } = await client.rpc('list_my_story_deletions');
-    if (error || !Array.isArray(data)) throw new Error('We couldn’t load Recently Deleted Stories.');
-    return data.flatMap((row: unknown) => {
+    const [deletionsResult, unlinkedResult] = await Promise.all([
+      client.rpc('list_my_story_deletions'),
+      client.rpc('list_my_removed_bookshelf_stories'),
+    ]);
+    if (deletionsResult.error || !Array.isArray(deletionsResult.data)) {
+      throw new Error('We couldn’t load Recently Deleted Stories.');
+    }
+    const now = Date.now();
+    const deletedRows: DeletedStorySummary[] = deletionsResult.data.flatMap((row: unknown) => {
       if (!row || typeof row !== 'object') return [];
       const value = row as Record<string, unknown>;
       if (typeof value.story_id !== 'string' || !STORY_UUID.test(value.story_id) ||
           typeof value.title !== 'string' || typeof value.requested_at !== 'string' ||
           typeof value.restore_until !== 'string' || !Number.isFinite(Date.parse(value.restore_until))) return [];
-      return [{ id: value.story_id, title: value.title, requestedAt: value.requested_at, restoreUntil: value.restore_until }];
+      if (Date.parse(value.restore_until) <= now) return [];
+      return [{
+        id: value.story_id,
+        title: value.title,
+        requestedAt: value.requested_at,
+        restoreUntil: value.restore_until,
+        kind: 'deleted' as const,
+      }];
     });
+    const unlinkedRows: DeletedStorySummary[] = [];
+    const unlinkedMissing = unlinkedResult.error?.code === 'PGRST202' ||
+      unlinkedResult.error?.code === '42883' ||
+      unlinkedResult.status === 404;
+    if (!unlinkedMissing && unlinkedResult.error) {
+      reportClientFailure({ source: 'library.remote', phase: 'listRemovedBookshelfStories', error: unlinkedResult.error, httpStatus: unlinkedResult.status });
+    } else if (!unlinkedResult.error && Array.isArray(unlinkedResult.data)) {
+      for (const row of unlinkedResult.data as unknown[]) {
+        if (!row || typeof row !== 'object') continue;
+        const value = row as Record<string, unknown>;
+        const requestedAt = typeof value.unlinked_at === 'string' ? value.unlinked_at : value.requested_at;
+        if (typeof value.story_id !== 'string' || !STORY_UUID.test(value.story_id) ||
+            typeof value.bookshelf_id !== 'string' || !STORY_UUID.test(value.bookshelf_id) ||
+            typeof requestedAt !== 'string' ||
+            typeof value.restore_until !== 'string' || !Number.isFinite(Date.parse(value.restore_until))) continue;
+        if (Date.parse(value.restore_until) <= now) continue;
+        const bookTitle = typeof value.book_title === 'string' ? normalizeStoryFallbackTitle(value.book_title) : undefined;
+        const prompt = typeof value.prompt === 'string' ? normalizeStoryFallbackTitle(value.prompt) : undefined;
+        const fallback = value.story_type === 'personal' ? prompt ?? PERSONAL_STORY_FALLBACK_TITLE : bookTitle;
+        const storedTitle = typeof value.title === 'string' ? sanitizeStoryTitle(value.title) : undefined;
+        const bookshelfName = typeof value.bookshelf_name === 'string' && value.bookshelf_name.trim()
+          ? value.bookshelf_name.trim()
+          : undefined;
+        unlinkedRows.push({
+          id: value.story_id,
+          title: displayStoryTitle(storedTitle, fallback),
+          requestedAt,
+          restoreUntil: value.restore_until,
+          bookshelfId: value.bookshelf_id,
+          ...(bookshelfName ? { bookshelfName } : {}),
+          kind: 'unlinked',
+        });
+      }
+    }
+    return [...deletedRows, ...unlinkedRows].sort((left, right) => Date.parse(right.requestedAt) - Date.parse(left.requestedAt));
   },
 
   async restoreDeletedStory(storyId: string, viewer: StoryViewer): Promise<void> {

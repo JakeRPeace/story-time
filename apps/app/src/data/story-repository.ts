@@ -84,6 +84,8 @@ export type StorySummary = {
   playbackSource?: StoryPlaybackSource;
   /** Ephemeral hosted playback state; never persisted in the local manifest. */
   playbackExpiresAt?: number;
+  /** True when initial media signing failed transiently; metadata and retry remain usable. */
+  playbackSigningFailed?: boolean;
   refreshPlayback?: () => Promise<{ source: StoryPlaybackSource; expiresAt: number }>;
   /** Some saved media could not be recovered, even after Repair completed. */
   recoveryIncomplete?: boolean;
@@ -101,6 +103,10 @@ export type DeletedStorySummary = {
   title: string;
   requestedAt: string;
   restoreUntil: string;
+  /** Present on Parent-unlinked Bookshelf entries (LIB-13). */
+  bookshelfId?: string;
+  bookshelfName?: string;
+  kind?: 'deleted' | 'unlinked';
 };
 
 export interface StoryRepository {

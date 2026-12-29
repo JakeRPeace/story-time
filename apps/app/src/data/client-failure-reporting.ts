@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 import { addVisibleFailure, safeMessage } from './visible-failures';
-import { isHostedPreviewEnabled } from './hosted-preview';
+import { isHostedPreviewEnabled, isSupabaseClientEnabled } from './hosted-preview';
 import { getSupabaseClient } from './supabase-client';
 
 /** Allowlisted sources must match migration 0026 `report_client_failure`. */
@@ -120,7 +120,7 @@ export function reportClientFailure(input: ClientFailureReport): void {
   try {
     addVisibleFailure({ source: input.source, phase: input.phase ?? fromError.phase, code: input.code ?? fromError.code, status: input.httpStatus ?? fromError.httpStatus, message: input.message ?? fromError.message });
   } catch { /* Diagnostics must never interrupt the failing operation. */ }
-  if (!reportingEnabled || !isHostedPreviewEnabled()) return;
+  if (!reportingEnabled || !(isSupabaseClientEnabled?.() ?? isHostedPreviewEnabled())) return;
   const source = input.source;
   const phase = sanitizeClientFailureMessage(input.phase ?? fromError.phase, 64) || undefined;
   const code = sanitizeClientFailureMessage(input.code ?? fromError.code, 64) || undefined;

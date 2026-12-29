@@ -637,18 +637,26 @@ function recoveredRecordingById(id: string) {
 }
 
 /** Assign an unowned recovered clip without making it a finished Story. */
-export function assignRecoveredRecordingReader(id: string, readerId: string): Promise<void> {
+export function assignRecoveredRecordingReader(
+  id: string,
+  readerId: string,
+  allowedReaderIds?: readonly string[],
+): Promise<void> {
   return mutate(async () => {
     const draft = recoveredRecordingById(id);
     if (draft.readerId !== 'unknown-reader') throw new Error('Recording already has a Reader');
-    if (!people.some((person) => person.id === readerId) || !readerRelationships.some((relationship) =>
-      relationship.personId === readerId && relationship.bookshelfId === draft.bookshelfId && relationship.status === 'active',
-    )) {
+    const cleanReaderId = readerId.trim();
+    const allowed = allowedReaderIds
+      ? cleanReaderId.length > 0 && cleanReaderId !== 'unknown-reader' && allowedReaderIds.includes(cleanReaderId)
+      : people.some((person) => person.id === cleanReaderId) && readerRelationships.some((relationship) =>
+        relationship.personId === cleanReaderId && relationship.bookshelfId === draft.bookshelfId && relationship.status === 'active',
+      );
+    if (!allowed) {
       throw new Error('Reader unavailable on this Bookshelf');
     }
     await persist(
       stories.map((s) =>
-        s === draft ? { ...s, readerId, updatedAt: new Date().toISOString() } : s,
+        s === draft ? { ...s, readerId: cleanReaderId, updatedAt: new Date().toISOString() } : s,
       ),
     );
     log('assigned', id);
@@ -903,13 +911,19 @@ export async function deleteStory(id: string, viewer: StoryViewer, _bookshelfId?
   });
 }
 
+function localFallbackTitle(record: LocalStoryRecord): string | undefined {
+  const selection = record.storySelection;
+  const book = selection?.type === 'book-reading' ? selection.book : undefined;
+  return book ? book.title : selection?.type === 'personal' ? selection.prompt : undefined;
+}
+
 function deletedSummary(record: LocalStoryRecord): DeletedStorySummary {
   const removedAt = Date.parse(record.removedAt!);
   const restoreUntil = Math.min(removedAt + 30 * 86400000,
     record.state === 'draft' ? Date.parse(record.createdAt) + 14 * 86400000 : Infinity);
   return {
     id: record.id,
-    title: displayStoryTitle(record.title),
+    title: displayStoryTitle(record.title, localFallbackTitle(record)),
     requestedAt: record.removedAt!,
     restoreUntil: new Date(restoreUntil).toISOString(),
   };
@@ -944,8 +958,37 @@ export async function restoreDeletedStory(id: string, viewer: StoryViewer): Prom
   });
 }
 
-export async function restoreStory(): Promise<void> {
+export async function restoreStory(id: string, viewer: StoryViewer): Promise<void> {
+  if (stories.some((item) => item.id === id && item.removedAt)) {
+    await restoreDeletedStory(id, viewer);
+    return;
+  }
   throw new Error('Story unavailable');
+}
+
+/** Share a finished local Story to another Bookshelf owned by this Parent. */
+export async function shareStoryToBookshelf(
+  storyId: string,
+  targetBookshelfId: string,
+  viewer: StoryViewer,
+): Promise<void> {
+  if (!viewer || localBookshelfRole(targetBookshelfId, viewer.id) !== 'parent') {
+    throw new Error('Only the Parent for this Bookshelf can add Stories.');
+  }
+  return mutate(async () => {
+    if (needsCheck) throw new NeedsCheckError();
+    const record = stories.find((item) => item.id === storyId && item.state === 'finished' && !item.removedAt);
+    if (!record) throw new Error('This Story cannot be shared right now.');
+    const existingIds = record.bookshelfIds ?? [record.bookshelfId];
+    if (!existingIds.some((id) => localBookshelfRole(id, viewer.id) === 'parent')) {
+      throw new Error('Only the Parent for this Bookshelf can add Stories.');
+    }
+    if (existingIds.includes(targetBookshelfId)) return;
+    await persist(stories.map((item) => item === record
+      ? { ...item, bookshelfIds: [...existingIds, targetBookshelfId], updatedAt: new Date().toISOString() }
+      : item));
+    log('shared', storyId);
+  });
 }
 
 function recordingPlaybackSource(record: LocalStoryRecord): StorySummary['playbackSource'] {
@@ -970,7 +1013,7 @@ function localSummary(record: LocalStoryRecord): StorySummary {
   // The draft's Book/Personal choice rides onto the finished Story, mirroring hosted story_type/book_title/prompt.
   const selection = record.storySelection;
   const book = selection?.type === 'book-reading' ? selection.book : undefined;
-  const fallbackTitle = book ? book.title : selection?.type === 'personal' ? selection.prompt : undefined;
+  const fallbackTitle = localFallbackTitle(record);
   return {
     id: record.id,
     readerId: record.readerId,

@@ -1,6 +1,6 @@
 # Storytime — Pastoral Storybook UI Design Blueprint
 
-**Status:** Active visual blueprint for the full UI redesign (2026-12-06).  
+**Status:** Active visual blueprint (2026-12-06; updated 2026-12-29 to match shipped runtime typography, Story Time mode, and lifecycle controls).
 **Evolution of:** [Watercolor Garden design language](design-language.md) (selected 2026-10-15).  
 **Current brand overrides (2026-12-20):** Sampled directly from [`chair-fabric-reference.jpeg`](../../assets/design/references/chair-fabric-reference.jpeg): Chair Blue (`#1D2C3C`, dark-mode mark `#5C7C99`), Chair Tan (`#BD9B7D`), Warm Weave (`#977657`), and Oatmeal (`#F3EADB`). The current logo is the [two-bird open-book mark](../../apps/app/assets/brand/storytime-icon.svg) (blue bird + tan bird). These override the corresponding older palette values below; the rest of this blueprint remains the visual specification.
 **Authority boundary:** Product behavior, permissions, roles, and required copy remain governed by the [MVP product requirements](product-requirements.md) and [decision register](../architecture/decision-register.md). This blueprint is the authoritative **visual, tactile, layout, and component specification** for bringing every screen of `apps/app` into one cohesive aesthetic.  
@@ -160,7 +160,7 @@ All foreground/background pairings below are verified against **WCAG 2.2 AA** (`
 
 ## 4. Typography, Hierarchy & Spacing
 
-Fonts are already bundled via `@expo-google-fonts/cormorant-garamond` and `@expo-google-fonts/lora` (never fetched at runtime; web falls back to `Georgia, serif`).
+**Fonts & runtime loading (2026-12-29 update):** Headings and display labels load only the 3 active `@expo-google-fonts/lora` weights (`Lora_500Medium`, `Lora_500Medium_Italic`, `Lora_600SemiBold`), while body copy uses the platform system sans stack (`FontStyle` in [`theme.ts`](../../apps/app/src/constants/theme.ts) supplies explicit `fontWeight`/`fontStyle`). Unused `CormorantGaramond_*` and extra `Lora_*` startup fonts plus the runtime Google Fonts `@import` in `global.css` were removed so startup makes zero external font requests.
 
 ### 4.1 Type Scale
 
@@ -324,7 +324,13 @@ The redesign replaces the 4 fragmented component layers with **one shared primit
   - Centered **`88px` `BotanicalMedallion`** (or circular cropped child photo) framed in a double antique-brass & ivory ring, with a quiet underlined **Change photo** action right beneath it.
   - `InsetField` for Child's Name + compact save button when dirty.
   - Dedicated `BookplateCard` for **Share an invite link** (*“Create a private link to invite someone to read to [Child].”*) with `LinenButton (secondary)` **Create Invite Link** (and copy/share controls once created).
-  - Calm bottom destructive zone separated by `32px` whitespace: muted `LinenButton (destructive)` **Remove Child** (never bright red, always triggers named confirmation).
+  - Calm bottom destructive zone (`testID="delete-bookshelf-section"`): muted `LinenButton (destructive)` **Delete Bookshelf** with inline confirmation (`Delete ${shelf.name}?` / PRD §10.6 copy).
+- **Parent / Account Deletion (`ParentSettingsScreen`):**
+  - Signed-in hosted accounts (Parents and Readers) can permanently delete their account via `testID="delete-account-section"` with inline confirmation and the `"Also delete my Stories"` toggle (default off; owned Bookshelves are deleted).
+- **Story Time Mode (`BookshelfScreen` / `StoryTimeView`):**
+  - Calm midnight bedtime mode (`Adult View` / `Story Time` tab switch on non-empty Parent Bookshelves) hiding adult controls behind a 2-second hold-to-exit lock pill (`testID="story-time-exit-hold"`).
+- **Share to Another Bookshelf (`story/[id].tsx`):**
+  - Parents managing ≥2 owned Bookshelves can expand `Add to another Bookshelf` (`testID="story-share-toggle"`) on the Story details screen; already-linked shelves show disabled `Already on ${targetShelf.name}`.
 
 ---
 

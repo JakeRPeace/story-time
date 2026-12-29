@@ -1,7 +1,7 @@
 import { StyleSheet, TouchableOpacity, View } from 'react-native';
 
 import type { BookshelfSummary } from '@/data/story-repository';
-import { FontFamily, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
+import { FontFamily, FontStyle, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
 import { ThemedText } from '@/components/themed-text';
 
 export type BookshelfPickerProps = {
@@ -141,7 +141,7 @@ const styles = StyleSheet.create({
   },
   label: {
     flexShrink: 1,
-    fontFamily: FontFamily.bodySemiBold,
+    ...FontStyle.bodySemiBold,
     color: Palette.inkStrong,
   },
 });

@@ -81,8 +81,11 @@ test('PLY-04: well-formed unknown hosted Story shows the not-found state', { tag
   await expect(page.getByRole('link', { name: 'Back to Bookshelf' })).toBeVisible();
 });
 
-test('PLY-04 (spec flagged item F7): malformed Supabase Story ID shows not-found', { tag: ['@PLY-04'] }, async () => {
-  test.fixme(true, "Vivi's PR: malformed Story ID on Supabase should show not-found.");
+test('PLY-04 (spec flagged item F7): malformed Supabase Story ID shows not-found', { tag: ['@PLY-04'] }, async ({ page, loginAs, gotoApp }) => {
+  await loginAs('reader');
+  await gotoApp(`/story/not-a-valid-uuid?bookshelfId=${SHELF_ID}`);
+  await expect(page.getByRole('heading', { name: apos("We couldn't find this Story.") })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to Bookshelf' })).toBeVisible();
 });
 
 test('PLY-05: Play starts the Story; pause and resume keep the player in place', { tag: ['@PLY-05', '@layout'] }, async ({ page, gotoApp }) => {
@@ -106,8 +109,23 @@ test('PLY-05: Play starts the Story; pause and resume keep the player in place',
   await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(timeAtPause);
 });
 
-test('PLY-05 (spec flagged item F8): no-clip card has a body and one action', { tag: ['@PLY-05'] }, async () => {
-  test.fixme(true, "Vivi's PR: no-clip card needs body copy and one action; assert presence only, no copy.");
+test('PLY-05 (spec flagged item F8): no-clip card has a body and one action', { tag: ['@PLY-05'] }, async ({ mock, page, loginAs, gotoApp }) => {
+  const storyId = 'eeeeeeee-0000-4000-8000-000000000501';
+  mock.stories = [{
+    id: storyId,
+    bookshelf_id: SHELF_ID,
+    created_by: 'bbbbbbbb-0000-4000-8000-000000000002',
+    story_type: 'personal',
+    title: 'No-clip Synthetic Story',
+    author: null,
+    prompt: null,
+    created_at: '2026-09-03T12:00:00.000Z',
+    media_paths: null,
+  }];
+  await loginAs('reader');
+  await gotoApp(`/story/${storyId}?bookshelfId=${SHELF_ID}`);
+  await expect(page.getByRole('heading', { name: apos("We couldn't play this Story right now.") })).toBeVisible();
+  await expect(page.getByTestId('story-player-no-clip-retry')).toHaveCount(1);
 });
 
 test('TTL-01: draft review labels the optional Story title', { tag: ['@TTL-01'] }, async ({ page, gotoApp }) => {

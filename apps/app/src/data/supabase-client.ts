@@ -3,7 +3,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createSecureStoreAdapter, type SessionStorageLike } from './secure-store-adapter';
 import { migrateLegacySupabaseSession } from './legacy-session-migration';
 import { readSupabaseConfig } from './supabase-config';
-import { isHostedPreviewEnabled } from './hosted-preview';
+import { isSupabaseClientEnabled } from './hosted-preview';
+import { reportClientFailure } from './client-failure-reporting';
 
 let clientPromise: Promise<SupabaseClient> | undefined;
 
@@ -20,7 +21,11 @@ async function createSupabaseClient(): Promise<SupabaseClient> {
   if (Platform.OS !== 'web') {
     const secureStore = await import('expo-secure-store');
     storage = createSecureStoreAdapter(secureStore);
-    await migrateLegacySupabaseSession(asyncStorage, storage, url);
+    try {
+      await migrateLegacySupabaseSession(asyncStorage, storage, url);
+    } catch (error) {
+      reportClientFailure({ source: 'auth.load', phase: 'migrateLegacySession', error });
+    }
   }
 
   return createClient(url, key, {
@@ -41,7 +46,7 @@ async function createSupabaseClient(): Promise<SupabaseClient> {
  * The local app path never reads Supabase configuration.
  */
 export async function getSupabaseClient(): Promise<SupabaseClient> {
-  if (!isHostedPreviewEnabled()) {
+  if (!isSupabaseClientEnabled()) {
     throw new Error('Supabase client is unavailable while hosted access is off, including a production build with the hosted gate closed');
   }
 

@@ -11,6 +11,7 @@ import type { AuthContextValue, Session, Role } from '@/auth/types';
 import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
 import { reportClientFailure, withFailurePhase } from '@/data/client-failure-reporting';
 import { clearChildPhotoUrlCache } from '@/data/child-photo-storage';
+import { clearSeenStoryCache } from '@/data/story-seen-state';
 import { getSupabaseClient } from '@/data/supabase-client';
 import { invalidateLibraryRemoteCache } from '@/data/use-app-stories';
 
@@ -136,6 +137,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
             if (lastUserId && lastUserId !== next.user.id) {
               clearInvitePrefills();
               clearChildPhotoUrlCache();
+              clearSeenStoryCache();
               invalidateLibraryRemoteCache();
             }
             lastUserId = next.user.id;
@@ -144,6 +146,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
             lastUserId = undefined;
             clearInvitePrefills();
             clearChildPhotoUrlCache();
+            clearSeenStoryCache();
             invalidateLibraryRemoteCache();
             void clearPendingInvitationOnSignOut(getPendingInvitationStorage()).catch(() => {});
             updateSession(next);
@@ -186,6 +189,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
     session,
     authLoadError,
     requestMagicLink: async (email, createAccount = false) => {
+      await clearPendingInvitationOnSignOut(getPendingInvitationStorage()).catch(() => {});
       try {
         const client = await getSupabaseClient();
         const emailRedirectTo = resolveAuthRedirectUrl(
@@ -256,14 +260,38 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
       const cleanup = clearPendingInvitationOnSignOut(getPendingInvitationStorage()).catch(() => {});
       try {
         const client = await getSupabaseClient();
-        const { error } = await client.auth.signOut();
-        if (error) throw error;
+        let signOutError: unknown;
+        try {
+          const { error } = await client.auth.signOut();
+          signOutError = error;
+        } catch (caught) {
+          signOutError = caught;
+        }
+        if (signOutError) {
+          const statusCode = typeof signOutError === 'object' && signOutError !== null && 'status' in signOutError
+            ? Number((signOutError as { status?: unknown }).status)
+            : undefined;
+          const errorName = typeof signOutError === 'object' && signOutError !== null && 'name' in signOutError
+            ? String((signOutError as { name?: unknown }).name ?? '')
+            : '';
+          const errorMessage = signOutError instanceof Error ? signOutError.message : String(signOutError);
+          const isOfflineOrNetwork = errorName === 'AuthRetryableFetchError' ||
+            statusCode === 0 ||
+            /network|fetch|offline|timed? ?out/i.test(errorMessage);
+          if (isOfflineOrNetwork) {
+            reportClientFailure({ source: 'auth.load', phase: 'signOut', error: signOutError });
+            await client.auth.signOut({ scope: 'local' });
+          } else {
+            throw signOutError;
+          }
+        }
         try {
           await cleanup;
         } catch {
           // Sign-out succeeds even if local cleanup is unavailable.
         }
         clearChildPhotoUrlCache();
+        clearSeenStoryCache();
         invalidateLibraryRemoteCache();
         setSession(null);
         setAuthLoadError(false);

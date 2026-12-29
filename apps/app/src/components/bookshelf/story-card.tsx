@@ -56,7 +56,7 @@ export function StoryCover({ story, size = 'compact' }: { story: StorySummary; s
               style={styles.fallbackArt}
             />
             {story.type === 'book-reading' && initial ? (
-              <ThemedText style={[styles.fallbackInitial, large && styles.fallbackInitialLarge]}>{initial}</ThemedText>
+              <ThemedText allowFontScaling={false} style={[styles.fallbackInitial, large && styles.fallbackInitialLarge]}>{initial}</ThemedText>
             ) : null}
           </View>
         )}
@@ -114,7 +114,7 @@ export function ReaderAvatar({
   return (
     <View style={[styles.avatar, styles.avatarFallback]} {...DECORATIVE}>
       {initial ? (
-        <ThemedText type="smallBold" style={styles.avatarLetter}>
+        <ThemedText type="smallBold" allowFontScaling={false} style={styles.avatarLetter}>
           {initial}
         </ThemedText>
       ) : (

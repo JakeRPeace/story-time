@@ -226,6 +226,13 @@ const callbackLandingHtml = await readFile(
 );
 assert.match(callbackLandingHtml, /com\.alipeace\.familystory:\/\/\/auth\/callback#token=/);
 assert.match(callbackLandingHtml, /unavailable\s*===\s*true/);
+const headersText = await readFile(new URL('../../../web/links/_headers', import.meta.url), 'utf8');
+const { createHash } = await import('node:crypto');
+const sha256 = (value) => createHash('sha256').update(value, 'utf8').digest('base64');
+const landingStyleHash = sha256(callbackLandingHtml.match(/<style>([\s\S]*?)<\/style>/)[1]);
+const landingScriptHash = sha256(callbackLandingHtml.match(/<script>([\s\S]*?)<\/script>/)[1]);
+assert.ok(headersText.includes(`'sha256-${landingStyleHash}'`), '_headers CSP style-src matches index.html');
+assert.ok(headersText.includes(`'sha256-${landingScriptHash}'`), '_headers CSP script-src matches index.html');
 
 // Reproducible guard check: raw '/auth/callback' comparisons (as in 508e74a^ _layout.tsx)
 // must fail ESLint outside src/auth/auth-redirect.ts, while auth-redirect.ts stays exempt.

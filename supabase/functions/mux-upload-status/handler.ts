@@ -1,3 +1,11 @@
+import {
+  corsHeaders,
+  DEFAULT_SUPABASE_FETCH_TIMEOUT_MS,
+  fetchWithTimeout,
+  parseAllowedOrigins,
+  resolveAllowedOrigin,
+} from '../_shared/http.ts';
+
 type Environment = Partial<Record<
   'MUX_UPLOAD_ALLOWED_ORIGIN' | 'SUPABASE_URL' | 'SUPABASE_PUBLISHABLE_KEY' | 'SUPABASE_ANON_KEY', string
 >>;
@@ -6,17 +14,11 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function createMuxUploadStatusHandler(env: Environment, fetcher: typeof fetch = fetch) {
   return async (request: Request): Promise<Response> => {
     const origin = request.headers.get('origin');
-    const allowedOrigin = env.MUX_UPLOAD_ALLOWED_ORIGIN || 'https://story.peaces.lol';
-    const headers = {
-      'Content-Type': 'application/json',
-      'Cache-Control': 'no-store',
-      'Vary': 'Origin',
-      ...(origin === allowedOrigin ? { 'Access-Control-Allow-Origin': allowedOrigin } : {}),
-      'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    };
+    const allowedOrigins = parseAllowedOrigins(env.MUX_UPLOAD_ALLOWED_ORIGIN);
+    const matchedOrigin = resolveAllowedOrigin(origin, allowedOrigins);
+    const headers = corsHeaders(matchedOrigin);
     const reply = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers });
-    if (origin && origin !== allowedOrigin) return reply(403, { error: 'Upload unavailable' });
+    if (origin && !matchedOrigin) return reply(403, { error: 'Upload unavailable' });
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     if (request.method !== 'POST') return reply(405, { error: 'Upload unavailable' });
     const supabaseUrl = env.SUPABASE_URL;
@@ -32,8 +34,10 @@ export function createMuxUploadStatusHandler(env: Environment, fetcher: typeof f
     }
     const storyId = (body as { storyId: string }).storyId;
     const authHeaders = { apikey: publicKey, Authorization: authorization };
+    const supabaseFetch = (input: string | URL, init?: RequestInit) =>
+      fetchWithTimeout(fetcher, input, init, DEFAULT_SUPABASE_FETCH_TIMEOUT_MS);
     try {
-      const userResponse = await fetcher(new URL('/auth/v1/user', supabaseUrl), { headers: authHeaders });
+      const userResponse = await supabaseFetch(new URL('/auth/v1/user', supabaseUrl), { headers: authHeaders });
       if (!userResponse.ok) return reply(401, { error: 'Sign-in required' });
       const user = await userResponse.json();
       if (!uuid.test(user?.id ?? '')) return reply(401, { error: 'Sign-in required' });
@@ -43,7 +47,7 @@ export function createMuxUploadStatusHandler(env: Environment, fetcher: typeof f
         id: `eq.${storyId}`,
         reader_id: `eq.${user.id}`,
       }).toString();
-      const reservationResponse = await fetcher(reservationUrl, { headers: authHeaders });
+      const reservationResponse = await supabaseFetch(reservationUrl, { headers: authHeaders });
       if (!reservationResponse.ok) return reply(502, { error: 'Upload status is unavailable' });
       const reservations = await reservationResponse.json();
       if (!Array.isArray(reservations) || reservations.length !== 1 ||
@@ -62,7 +66,7 @@ export function createMuxUploadStatusHandler(env: Environment, fetcher: typeof f
       linksUrl.search = new URLSearchParams({
         select: 'bookshelf_id', story_id: `eq.${storyId}`, removed_at: 'is.null',
       }).toString();
-      const linksResponse = await fetcher(linksUrl, { headers: authHeaders });
+      const linksResponse = await supabaseFetch(linksUrl, { headers: authHeaders });
       if (!linksResponse.ok) return reply(502, { error: 'Upload status is unavailable' });
       const links = await linksResponse.json();
       if (!Array.isArray(links)) return reply(502, { error: 'Upload status is unavailable' });

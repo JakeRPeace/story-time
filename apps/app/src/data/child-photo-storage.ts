@@ -20,14 +20,25 @@ export function clearChildPhotoUrlCache(): void {
   signedUrlCache.clear();
 }
 
+export function invalidateChildPhotoUrl(path: string | undefined): void {
+  if (path) signedUrlCache.delete(path);
+}
+
 /** Short-lived signed URL for the current child photo. Public URLs are never used. */
-export async function signedChildPhotoUrl(path: string | undefined): Promise<string | undefined> {
+export async function signedChildPhotoUrl(
+  path: string | undefined,
+  options?: { forceRefresh?: boolean },
+): Promise<string | undefined> {
   if (!path || !PHOTO_PATH.test(path)) return undefined;
-  const cached = signedUrlCache.get(path);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.url;
+  if (options?.forceRefresh) {
+    signedUrlCache.delete(path);
+  } else {
+    const cached = signedUrlCache.get(path);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.url;
+    }
+    if (cached) signedUrlCache.delete(path);
   }
-  if (cached) signedUrlCache.delete(path);
   try {
     const client = await getSupabaseClient();
     const { data, error } = await client.storage.from(BUCKET).createSignedUrl(path, SIGNED_URL_SECONDS);

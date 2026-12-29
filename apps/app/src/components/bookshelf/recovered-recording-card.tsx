@@ -6,12 +6,17 @@ import { ThemedText } from '@/components/themed-text';
 import { SpacingScale } from '@/constants/theme';
 import type { LocalStoryRecord } from '@/data/local-story-repository';
 import { READER_FALLBACK_NAME } from '@/data/story-repository';
-import { people, readerRelationships } from '@/fixtures/family';
+
+export type RecoveredReaderOption = {
+  id: string;
+  displayName: string;
+};
 
 type Props = {
   record: LocalStoryRecord;
   number: number;
   signedInReaderId?: string;
+  availableReaders?: readonly RecoveredReaderOption[];
   busy: boolean;
   discardBlocked: boolean;
   onAssignReader(readerId: string): void;
@@ -19,14 +24,11 @@ type Props = {
   onDiscard(): void;
 };
 
-export function RecoveredRecordingCard({ record, number, signedInReaderId, busy, discardBlocked, onAssignReader, onAdd, onDiscard }: Props) {
+export function RecoveredRecordingCard({ record, number, signedInReaderId, availableReaders = [], busy, discardBlocked, onAssignReader, onAdd, onDiscard }: Props) {
   const [choosingReader, setChoosingReader] = useState(false);
   const safeRecordId = record.id.replace(/[^A-Za-z0-9_-]/g, '-');
   const unassigned = record.readerId === 'unknown-reader';
-  const readerName = people.find((person) => person.id === record.readerId)?.displayName.trim() || READER_FALLBACK_NAME;
-  const availableReaders = people.filter((person) => readerRelationships.some((relationship) =>
-    relationship.personId === person.id && relationship.bookshelfId === record.bookshelfId && relationship.status === 'active',
-  ));
+  const readerName = availableReaders.find((person) => person.id === record.readerId)?.displayName.trim() || READER_FALLBACK_NAME;
 
   return (
     <View style={styles.list}>
@@ -36,7 +38,7 @@ export function RecoveredRecordingCard({ record, number, signedInReaderId, busy,
           <PlayerButton
             label="Choose Reader"
             testID="choose-reader"
-            disabled={busy}
+            disabled={busy || availableReaders.length === 0}
             accessibilityState={{ expanded: choosingReader }}
             onPress={() => setChoosingReader(!choosingReader)}
           />

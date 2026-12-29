@@ -1,0 +1,20 @@
+export type AccountDeletionEnv = Partial<Record<
+  | 'ACCOUNT_DELETION_ALLOWED_ORIGIN'
+  | 'MUX_UPLOAD_ALLOWED_ORIGIN'
+  | 'SUPABASE_URL'
+  | 'SUPABASE_PUBLISHABLE_KEY'
+  | 'SUPABASE_ANON_KEY'
+  | 'SUPABASE_SERVICE_ROLE_KEY',
+  string
+>>;
+
+export function readAccountDeletionEnv(get: (name: string) => string | undefined): AccountDeletionEnv {
+  return {
+    ACCOUNT_DELETION_ALLOWED_ORIGIN: get('ACCOUNT_DELETION_ALLOWED_ORIGIN'),
+    MUX_UPLOAD_ALLOWED_ORIGIN: get('MUX_UPLOAD_ALLOWED_ORIGIN'),
+    SUPABASE_URL: get('SUPABASE_URL'),
+    SUPABASE_PUBLISHABLE_KEY: get('SUPABASE_PUBLISHABLE_KEY'),
+    SUPABASE_ANON_KEY: get('SUPABASE_ANON_KEY'),
+    SUPABASE_SERVICE_ROLE_KEY: get('SUPABASE_SERVICE_ROLE_KEY'),
+  };
+}

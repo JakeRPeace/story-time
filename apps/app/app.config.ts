@@ -47,7 +47,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     android.intentFilters = [{
       action: 'VIEW',
       autoVerify: true,
-      data: [{ scheme: 'https', host: authLinkHost, path: '/auth/callback' }],
+      data: [
+        { scheme: 'https', host: authLinkHost, path: '/auth/callback' },
+        { scheme: 'https', host: authLinkHost, path: '/auth/callback/' },
+      ],
       category: ['BROWSABLE', 'DEFAULT'],
     }];
   } else {

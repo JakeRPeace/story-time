@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { reportClientFailure } from '@/data/client-failure-reporting';
@@ -16,10 +17,10 @@ import { ThemedText } from '@/components/themed-text';
 import { BookplateCard } from '@/components/ui/bookplate-card';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
-import { BookshelfMaxWidth, FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
+import { BookshelfMaxWidth, FontFamily, FontStyle, Palette, SpacingScale, Tactile } from '@/constants/theme';
 import { familyRepository, invalidateLibraryRemoteCache, useAppStories } from '@/data';
 import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
-import { clearChildPhoto, uploadChildPhoto } from '@/data/child-photo-storage';
+import { clearChildPhoto, clearChildPhotoUrlCache, uploadChildPhoto } from '@/data/child-photo-storage';
 import { readerInvitationRepository, type ReaderInvitation } from '@/data/reader-invitation-repository';
 import type { FamilyAvatarKey } from '@/domain/family-setup';
 import { isValidFamilyName, normalizeFamilyName } from '@/domain/family-setup';
@@ -29,7 +30,7 @@ import { shareBookshelfInviteLink } from '@/lib/share-bookshelf-invite-link';
 /** Edit one child, their photo, invite links, and Readers. */
 export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
   const insets = useSafeAreaInsets();
-  const { session, provider } = useAuth();
+  const { session, provider, refresh } = useAuth();
   const { repository, hydrated, retryLoad } = useAppStories();
   const viewer = useMemo(() => resolveStoryViewer(session, bookshelfId), [session, bookshelfId]);
   const shelf = viewer ? repository.getBookshelf(bookshelfId, viewer) : undefined;
@@ -42,6 +43,8 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
   const [photoPath, setPhotoPath] = useState(shelf?.childPhotoPath);
   const [readers, setReaders] = useState<ReaderInvitation[]>([]);
   const [busy, setBusy] = useState(false);
+  const [confirmingDeleteShelf, setConfirmingDeleteShelf] = useState(false);
+  const deleteBusyRef = useRef(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const serverKey = [shelf?.id, shelf?.childName, shelf?.childAvatarKey].join('|');
@@ -178,19 +181,44 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
     }
   }
 
+  async function deleteShelf() {
+    if (!canEdit || !shelf || busy || deleteBusyRef.current) return;
+    deleteBusyRef.current = true;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      await familyRepository.deleteChildBookshelf(shelf.id);
+      clearChildPhotoUrlCache();
+      invalidateLibraryRemoteCache();
+      await refresh();
+      router.replace('/');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'We couldn’t delete this Bookshelf. Try again.');
+    } finally {
+      deleteBusyRef.current = false;
+      setBusy(false);
+    }
+  }
+
   const pendingLinks = readers.filter((reader) => reader.status === 'pending' && reader.email === '');
   const people = readers.filter((reader) => reader.email !== '');
 
   return (
     <View style={styles.screen}>
       <PaperWash />
-      <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
-        <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom) },
-          ]}>
+      <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
+        <KeyboardAvoidingView
+          style={styles.safeArea}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <ScrollView
+            style={styles.scroll}
+            keyboardShouldPersistTaps="handled"
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom) },
+            ]}>
           <View style={styles.content}>
             {!hydrated ? <ThemedText themeColor="textSecondary">Opening this child…</ThemedText> : null}
             {hydrated && (!shelf || !canManageShelf) ? (
@@ -288,7 +316,9 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
                             <View key={reader.id} style={styles.row}>
                               <View style={styles.readerCopy}>
                                 <ThemedText type="bodyMedium">{reader.displayName || reader.email}</ThemedText>
-                                <ThemedText type="small" themeColor="textSecondary">{reader.status}</ThemedText>
+                                <ThemedText type="small" themeColor="textSecondary">
+                                  {reader.status.charAt(0).toUpperCase() + reader.status.slice(1)}
+                                </ThemedText>
                               </View>
                               {reader.readerId && reader.status === 'active' ? (
                                 <PlayerButton
@@ -302,6 +332,45 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
                             </View>
                           ))}
                         </>
+                      )}
+                    </BookplateCard>
+
+                    <BookplateCard style={styles.sectionCard} testID="delete-bookshelf-section">
+                      <ThemedText type="cardTitle">Delete Bookshelf</ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        Remove this Bookshelf from Your Library. Stories shared with other Bookshelves stay there.
+                      </ThemedText>
+                      {!confirmingDeleteShelf ? (
+                        <PlayerButton
+                          label="Delete Bookshelf"
+                          testID="delete-bookshelf-button"
+                          variant="destructiveQuiet"
+                          disabled={busy}
+                          onPress={() => setConfirmingDeleteShelf(true)}
+                        />
+                      ) : (
+                        <View style={styles.deleteConfirm}>
+                          <ThemedText type="subtitle" accessibilityRole="header">{`Delete ${shelf.name}?`}</ThemedText>
+                          <ThemedText type="small">
+                            This will remove the Bookshelf and its Stories from your Library. Stories shared with other Bookshelves will remain there.
+                          </ThemedText>
+                          <View style={styles.deleteActions}>
+                            <PlayerButton
+                              label="Cancel"
+                              testID="cancel-delete-bookshelf"
+                              variant="onMediaSecondary"
+                              disabled={busy}
+                              onPress={() => setConfirmingDeleteShelf(false)}
+                            />
+                            <PlayerButton
+                              label={busy ? 'Deleting…' : 'Delete Bookshelf'}
+                              testID="confirm-delete-bookshelf"
+                              variant="destructive"
+                              disabled={busy}
+                              onPress={() => { void deleteShelf(); }}
+                            />
+                          </View>
+                        </View>
                       )}
                     </BookplateCard>
                   </>
@@ -320,6 +389,7 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
             ) : null}
           </View>
         </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -328,6 +398,7 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Palette.parchment },
   safeArea: { flex: 1 },
+  scroll: { flex: 1 },
   scrollContent: {
     alignItems: 'center',
     paddingHorizontal: SpacingScale.gutter,
@@ -338,7 +409,7 @@ const styles = StyleSheet.create({
   centered: { textAlign: 'center' },
   sectionCard: { padding: SpacingScale.lg, gap: SpacingScale.md },
   fieldGroup: { gap: SpacingScale.xs },
-  label: { fontFamily: FontFamily.bodySemiBold, color: Palette.inkStrong },
+  label: { ...FontStyle.bodySemiBold, color: Palette.inkStrong },
   input: {
     ...Tactile?.insetField,
     fontFamily: FontFamily.body,
@@ -358,4 +429,17 @@ const styles = StyleSheet.create({
   readerCopy: { flex: 1, gap: 2 },
   infoText: { color: Palette.meadowInk },
   errorText: { color: Palette.errorInk },
+  deleteConfirm: {
+    gap: SpacingScale.sm,
+    padding: SpacingScale.md,
+    borderWidth: 1,
+    borderColor: Palette.errorRule,
+    borderRadius: 12,
+    backgroundColor: Palette.errorTint,
+  },
+  deleteActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SpacingScale.sm,
+  },
 });

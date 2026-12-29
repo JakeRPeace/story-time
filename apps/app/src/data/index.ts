@@ -12,8 +12,25 @@ export const storyRepository: StoryRepository = supabaseStoriesSelected
   ? supabaseStoryRepository
   : localStoryRepository;
 
+import { supabaseFamilyRepository } from './supabase-family-repository';
+import type { FamilyRepository } from './family-repository';
+
+const localFamilyRepository: FamilyRepository = {
+  async getProfile() { return undefined; },
+  async saveProfile() { throw new Error('Account setup is unavailable in local mode'); },
+  async listOwnedBookshelves() { return []; },
+  async createChildBookshelf() { throw new Error('Child Bookshelves are unavailable in local mode'); },
+  async updateChildBookshelf() { throw new Error('Child settings are unavailable in local mode'); },
+  async deleteChildBookshelf() { throw new Error('Available only in hosted preview.'); },
+  async deleteMyAccount() { throw new Error('Available only in hosted preview.'); },
+  async listReusableStories() { return []; },
+  async shareStories() { throw new Error('Sharing is unavailable in local mode'); },
+};
+
 // Parent account setup is available only with the hosted repository selected.
-export { supabaseFamilyRepository as familyRepository } from './supabase-family-repository';
+export const familyRepository: FamilyRepository = supabaseStoriesSelected
+  ? supabaseFamilyRepository
+  : localFamilyRepository;
 export type { FamilyRepository, ParentProfile, CreateChildBookshelfInput } from './family-repository';
 
 export function useStoryRepository() {
@@ -64,7 +81,7 @@ export async function submitRecoveredRecording(id: string, readerId: string): Pr
 }
 
 export {
-  createDraft, saveDraftClip, saveDraftTitle, saveDraftBookshelfSelection, saveDraftStorySelection, finishDraft, discardDraft, discardDraftReplacement, deleteStory, restoreStory, updateStoryNote, getActiveDraft, getDraftPlaybackSource, listRecoveredRecordings, restoreOlderStories, startFreshKeepingFiles,
+  createDraft, saveDraftClip, saveDraftTitle, saveDraftBookshelfSelection, saveDraftStorySelection, finishDraft, discardDraft, discardDraftReplacement, deleteStory, restoreStory, shareStoryToBookshelf, updateStoryNote, getActiveDraft, getDraftPlaybackSource, listRecoveredRecordings, restoreOlderStories, startFreshKeepingFiles,
   repairProtection, assignRecoveredRecordingReader, keepRecoveredRecording,
   useLocalStories, hydrateLocalStories, retryLoad, dismissRecoveryNotice, DraftExistsError,
   rememberPendingRecording, retryPendingTake, discardPendingTake, recoverPendingTake, dismissPendingTakeCheck,

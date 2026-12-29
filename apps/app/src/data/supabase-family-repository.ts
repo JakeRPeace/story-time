@@ -118,6 +118,32 @@ export const supabaseFamilyRepository: FamilyRepository = {
     }
   },
 
+  async deleteChildBookshelf(bookshelfId) {
+    try {
+      const client = await getSupabaseClient();
+      const { error } = await client.rpc('delete_owned_bookshelf', {
+        target_bookshelf_id: bookshelfId,
+      });
+      if (error) throw error;
+    } catch (error) {
+      reportClientFailure({ source: 'family', phase: 'deleteChildBookshelf', error });
+      throw new Error('We couldn’t delete this Bookshelf. Try again.');
+    }
+  },
+
+  async deleteMyAccount(options) {
+    try {
+      const client = await getSupabaseClient();
+      const { data, error } = await client.functions.invoke('account-deletion', {
+        body: { deleteMyStories: Boolean(options?.deleteMyStories) },
+      });
+      if (error || data?.deleted !== true) throw error ?? new Error('Account deletion failed');
+    } catch (error) {
+      reportClientFailure({ source: 'family', phase: 'deleteMyAccount', error });
+      throw new Error('We couldn’t delete your account. Try again.');
+    }
+  },
+
   async listReusableStories(userId, sourceBookshelfId) {
     const shelves = await supabaseStoryRepository.listBookshelves({ id: userId, role: 'parent' });
     if (!shelves.some((shelf) => shelf.id === sourceBookshelfId && shelf.ownerId === userId)) {

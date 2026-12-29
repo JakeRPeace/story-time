@@ -80,12 +80,19 @@ BEGIN
      OR res.mux_author <> 'Sample Author' OR res.mux_prompt IS NOT NULL THEN
     RAISE EXCEPTION 'A retry must not change the first prepared selection';
   END IF;
+  -- Pre-publish retries may update title while keeping story_type/book/author/prompt immutable.
+  PERFORM public.prepare_mux_story_upload(book_id, ARRAY[shelf], 'Updated title', 'book-reading', 'Synthetic Book Title');
+  SELECT * INTO res FROM public.story_uploads WHERE id = book_id;
+  IF res.mux_story_title <> 'Updated title' OR res.mux_story_type <> 'book-reading'
+     OR res.mux_book_title <> 'Synthetic Book Title' THEN
+    RAISE EXCEPTION 'A pre-publish retry must update title while preserving selection metadata';
+  END IF;
   denied := false;
   BEGIN
-    PERFORM public.prepare_mux_story_upload(book_id, ARRAY[shelf], 'Different title', 'book-reading', 'Synthetic Book Title');
+    PERFORM public.prepare_mux_story_upload(book_id, ARRAY[shelf], 'Updated title', 'book-reading', 'Synthetic Book Title', NULL, NULL, 2);
   EXCEPTION WHEN insufficient_privilege THEN denied := true;
   END;
-  IF NOT denied THEN RAISE EXCEPTION 'A changed title after setup must stay denied'; END IF;
+  IF NOT denied THEN RAISE EXCEPTION 'A changed segment count after setup must stay denied'; END IF;
 
   -- Personal: prompt stored, Book fields ignored.
   personal_id := public.begin_story_upload(shelf, 'synthetic-mux-selection-personal');
@@ -153,7 +160,7 @@ BEGIN
   IF linked IS DISTINCT FROM ARRAY[shelf] OR story.story_type <> 'book-reading'
      OR story.book_title IS DISTINCT FROM 'Synthetic Book Title'
      OR story.author IS DISTINCT FROM 'Sample Author' OR story.prompt IS NOT NULL
-     OR story.title IS DISTINCT FROM 'Synthetic title' OR story.media_provider <> 'mux'
+     OR story.title IS DISTINCT FROM 'Updated title' OR story.media_provider <> 'mux'
      OR story.media_paths IS NOT NULL THEN
     RAISE EXCEPTION 'Mux Book Story must carry the prepared selection: % / % / % / %',
       story.story_type, story.book_title, story.author, story.prompt;

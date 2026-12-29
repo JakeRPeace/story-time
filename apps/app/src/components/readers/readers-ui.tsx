@@ -1,22 +1,34 @@
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
-import { BookshelfMaxWidth, FontFamily, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
+import { BookplateCard } from '@/components/ui/bookplate-card';
+import { LinenButton } from '@/components/ui/linen-button';
+import { BookshelfMaxWidth, FontFamily, FontStyle, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
+import { addSafeAreaInset } from '@/lib/safe-area-content';
 
 export type ReadersAccess = 'loading' | 'parent' | 'restricted';
 export type ReaderActionVariant = 'primary' | 'secondary' | 'outline' | 'destructive' | 'tertiary';
 
 export function ReadersPage({ children }: { children: ReactNode }) {
+  const insets = useSafeAreaInsets();
   return (
-    <View style={styles.page}>
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled">
-        <View style={styles.content}>{children}</View>
-      </ScrollView>
-    </View>
+    <SafeAreaView style={styles.page} edges={['left', 'right']}>
+      <KeyboardAvoidingView
+        style={styles.page}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: addSafeAreaInset(SpacingScale.xxxl, insets.bottom) },
+          ]}
+          keyboardShouldPersistTaps="handled">
+          <View style={styles.content}>{children}</View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
@@ -34,7 +46,7 @@ export function ReaderSectionHeading({ children }: { children: ReactNode }) {
 }
 
 export function ReaderCard({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[styles.card, style]}>{children}</View>;
+  return <BookplateCard style={[styles.card, style]}>{children}</BookplateCard>;
 }
 
 export function ReaderNotice({ children, tone = 'info' }: { children: ReactNode; tone?: 'info' | 'error' }) {
@@ -66,26 +78,20 @@ export function ReaderActionButton({
   busy?: boolean;
   testID?: string;
 }) {
-  const variantStyle = variant === 'primary'
-    ? styles.primaryButton
+  const linenVariant = variant === 'primary'
+    ? 'primary'
     : variant === 'secondary'
-      ? styles.secondaryButton
+      ? 'meadow'
       : variant === 'destructive'
-        ? styles.destructiveButton
+        ? 'destructive'
         : variant === 'tertiary'
-          ? styles.tertiaryButton
-          : styles.outlineButton;
-  const labelStyle = variant === 'primary'
-    ? styles.primaryButtonLabel
-    : variant === 'destructive'
-      ? styles.destructiveButtonLabel
-      : variant === 'tertiary'
-        ? styles.tertiaryButtonLabel
-        : styles.secondaryButtonLabel;
+          ? 'quiet'
+          : 'secondary';
 
   return (
-    <Pressable
-      accessibilityRole="button"
+    <LinenButton
+      label={label}
+      variant={linenVariant}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled, busy }}
@@ -93,9 +99,8 @@ export function ReaderActionButton({
       disabled={disabled}
       testID={testID}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, variantStyle, pressed && !disabled && styles.buttonPressed, disabled && styles.buttonDisabled]}>
-      <ThemedText type="smallBold" style={[styles.buttonLabel, labelStyle]}>{label}</ThemedText>
-    </Pressable>
+      style={styles.actionButton}
+    />
   );
 }
 
@@ -167,11 +172,11 @@ export const readersUiStyles = StyleSheet.create({
   expiredPillText: { color: Palette.errorInk },
   removedPill: { backgroundColor: Palette.stop },
   removedPillText: { color: Palette.errorInk },
-  removedReaderName: { color: Palette.muted, fontFamily: FontFamily.bodySemiBold },
+  removedReaderName: { color: Palette.muted, ...FontStyle.bodySemiBold },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SpacingScale.sm },
   previewCard: { backgroundColor: Palette.meadowTint, borderColor: Palette.sageWash },
   fieldGroup: { gap: SpacingScale.xs },
-  fieldLabel: { color: Palette.inkStrong, fontFamily: FontFamily.bodySemiBold },
+  fieldLabel: { color: Palette.inkStrong, ...FontStyle.bodySemiBold },
   textInput: {
     ...Tactile?.insetField,
     color: Palette.inkStrong,
@@ -181,7 +186,7 @@ export const readersUiStyles = StyleSheet.create({
   },
   textInputInvalid: { borderColor: Palette.errorInk, borderTopColor: Palette.errorInk },
   fieldHelp: { color: Palette.muted, fontSize: 13.5, lineHeight: 20 },
-  fieldError: { color: Palette.errorInk, fontFamily: FontFamily.bodySemiBold, fontSize: 14, lineHeight: 21 },
+  fieldError: { color: Palette.errorInk, ...FontStyle.bodySemiBold, fontSize: 14, lineHeight: 21 },
   checkboxList: { gap: SpacingScale.sm },
   checkbox: {
     minHeight: 48,
@@ -236,10 +241,13 @@ const styles = StyleSheet.create({
   sectionHeading: { color: Palette.leaf },
   cardTitle: { color: Palette.leaf },
   card: {
-    ...Tactile?.bookplateCard,
     borderRadius: 13,
     gap: SpacingScale.md,
     padding: SpacingScale.lg,
+  },
+  actionButton: {
+    flexGrow: 1,
+    minWidth: SpacingScale.touchTarget,
   },
   notice: {
     paddingVertical: SpacingScale.md,
@@ -251,34 +259,6 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.meadowTint,
   },
   errorNotice: { borderLeftColor: Palette.errorInk, backgroundColor: Palette.errorTint },
-  noticeText: { color: Palette.meadowInk, fontFamily: FontFamily.bodyMedium, lineHeight: 22 },
+  noticeText: { color: Palette.meadowInk, ...FontStyle.bodyMedium, lineHeight: 22 },
   errorText: { color: Palette.errorInk },
-  button: {
-    minHeight: 50,
-    minWidth: SpacingScale.touchTarget,
-    flexGrow: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: SpacingScale.lg,
-    paddingVertical: SpacingScale.md,
-    borderRadius: Radii.md,
-  },
-  primaryButton: { ...Tactile?.primaryButtonSurface },
-  secondaryButton: {
-    backgroundColor: Palette.meadowTint,
-    borderWidth: 0,
-  },
-  outlineButton: { ...Tactile?.secondaryButtonSurface },
-  destructiveButton: {
-    backgroundColor: Palette.stop,
-    borderWidth: 0,
-  },
-  tertiaryButton: { minHeight: SpacingScale.touchTarget, borderWidth: 0, backgroundColor: 'transparent', paddingHorizontal: SpacingScale.sm },
-  buttonLabel: { textAlign: 'center', fontSize: 15, lineHeight: 20, fontWeight: '600' },
-  primaryButtonLabel: { color: '#FFFFFF' },
-  secondaryButtonLabel: { color: Palette.meadowInk },
-  destructiveButtonLabel: { color: Palette.errorInk },
-  tertiaryButtonLabel: { color: Palette.muted, textDecorationLine: 'underline', fontSize: 14, fontWeight: '400' },
-  buttonPressed: { transform: [{ translateY: 1 }], opacity: 0.9 },
-  buttonDisabled: { opacity: 0.48 },
 });

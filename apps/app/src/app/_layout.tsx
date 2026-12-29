@@ -1,11 +1,6 @@
-import { CormorantGaramond_500Medium } from '@expo-google-fonts/cormorant-garamond/500Medium';
-import { CormorantGaramond_500Medium_Italic } from '@expo-google-fonts/cormorant-garamond/500Medium_Italic';
-import { CormorantGaramond_600SemiBold } from '@expo-google-fonts/cormorant-garamond/600SemiBold';
-import { Lora_400Regular } from '@expo-google-fonts/lora/400Regular';
 import { Lora_500Medium } from '@expo-google-fonts/lora/500Medium';
 import { Lora_500Medium_Italic } from '@expo-google-fonts/lora/500Medium_Italic';
 import { Lora_600SemiBold } from '@expo-google-fonts/lora/600SemiBold';
-import { Lora_700Bold } from '@expo-google-fonts/lora/700Bold';
 import { useFonts } from 'expo-font';
 import { DefaultTheme, type ErrorBoundaryProps, router, Stack, ThemeProvider, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -152,14 +147,9 @@ export default function RootLayout() {
   }, [webInvitationCapture.sequence]);
 
   const [loaded, error] = useFonts({
-    Lora_400Regular,
     Lora_500Medium,
     Lora_500Medium_Italic,
     Lora_600SemiBold,
-    Lora_700Bold,
-    CormorantGaramond_500Medium,
-    CormorantGaramond_600SemiBold,
-    CormorantGaramond_500Medium_Italic,
   });
   const [fontTimedOut, setFontTimedOut] = useState(false);
 

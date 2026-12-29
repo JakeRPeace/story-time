@@ -3,6 +3,7 @@ import { readEdgeFunctionErrorPayload } from '@/data/edge-function-error';
 import { Platform } from 'react-native';
 import { router } from 'expo-router';
 
+import { isAuthCallbackPath } from '@/auth/auth-redirect';
 import {
   cleanCallbackUrl,
   clearPendingInvitation,
@@ -16,6 +17,7 @@ export type AuthCallbackStatus =
   | 'invitation-ready'
   | 'error'
   | 'accept-error'
+  | 'decline-error'
   | 'expired-invitation'
   | 'declined-invitation'
   | 'invitation-confirm'
@@ -33,9 +35,11 @@ export type NonInvitationCallbackStatus = 'complete' | 'error';
 export const authCallbackRemountState: {
   bookshelfRedirectTimer: ReturnType<typeof setTimeout> | undefined;
   nonInvitationStatusAfterCodeClear: NonInvitationCallbackStatus | undefined;
+  consumedNativeFragmentUrl: string | undefined;
 } = {
   bookshelfRedirectTimer: undefined,
   nonInvitationStatusAfterCodeClear: undefined,
+  consumedNativeFragmentUrl: undefined,
 };
 
 export async function clearStoredPendingInvitation() {
@@ -66,6 +70,7 @@ export function fragmentFromUrl(url: string | null): string | undefined {
 
 export function clearBrowserCodeParam() {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  if (!isAuthCallbackPath(window.location.pathname)) return;
   window.history.replaceState(window.history.state, '', cleanCallbackUrl(window.location.href));
 }
 

@@ -1,3 +1,4 @@
+import { isAuthCallbackPath } from './auth-redirect';
 import { parseInvitationFragment } from './pending-invitation';
 
 export type WebInvitationCaptureSnapshot = {
@@ -34,14 +35,17 @@ function captureCurrentInvitation() {
 
   const href = window.location.href;
   const url = new URL(href);
+  const onCallbackPath = isAuthCallbackPath(url.pathname);
   const hasFragment = href.includes('#');
   const hasTokenQuery = url.searchParams.has('token');
   if (!hasFragment && !hasTokenQuery) return;
 
   const token = parseInvitationFragment(url.hash);
+  // Outside /auth/callback, never strip unrelated hashes or ?token= params.
+  if (!onCallbackPath && !token) return;
 
   url.hash = '';
-  url.searchParams.delete('token');
+  if (onCallbackPath) url.searchParams.delete('token');
   if (typeof window.history?.replaceState === 'function') {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
   }

@@ -35,6 +35,18 @@ type MockDeletedStory = {
   restore_until: string;
   story: MockRow;
 };
+type MockUnlinkedStory = {
+  story_id: string;
+  bookshelf_id: string;
+  bookshelf_name: string;
+  title: string;
+  story_type: string;
+  book_title: string | null;
+  prompt: string | null;
+  unlinked_at: string;
+  restore_until: string;
+  story: MockRow;
+};
 type MockScenario =
   | 'full'
   | 'empty'
@@ -144,6 +156,8 @@ export class MockBackend {
   shelves = makeShelves();
   stories: MockRow[] = [];
   deletedStories: MockDeletedStory[] = [];
+  unlinkedStories: MockUnlinkedStory[] = [];
+  nowMs?: number;
   deletedListFailureCount = 0;
   shelfStoryFailureCount = 0;
   storyDeleteDelayMs = 0;
@@ -285,6 +299,33 @@ export const test = base.extend<Fixtures>({
         return;
       }
 
+      if (url.pathname === '/functions/v1/reader-invitation-preview' && request.method() === 'POST') {
+        const token = typeof parseRecord(body).token === 'string' ? String(parseRecord(body).token) : '';
+        if (token === EXPIRED_TOKEN || (token === VALID_TOKEN && mock.oldTokenInvalidated) || !mock.validInvitationTokens.has(token)) {
+          await reply(404, { valid: false });
+          return;
+        }
+        await reply(200, { valid: true, deliveryMode: 'email' });
+        return;
+      }
+
+      if (url.pathname === '/functions/v1/account-deletion' && request.method() === 'POST') {
+        const call = parseRecord(body);
+        mock.calls.push({ action: 'delete_account', deleteMyStories: Boolean(call.deleteMyStories) });
+        if (mock.role === 'parent') {
+          mock.shelves = [];
+          mock.stories = [];
+        } else if (call.deleteMyStories) {
+          mock.stories = mock.stories.filter((story) => story.created_by !== me.id);
+        } else {
+          mock.stories = mock.stories.map((story) => story.created_by === me.id
+            ? { ...story, created_by: null, reader_display_name: me.name }
+            : story);
+        }
+        await reply(200, { deleted: true });
+        return;
+      }
+
       if (url.pathname === '/functions/v1/story-cleanup' && request.method() === 'POST') {
         const call = parseRecord(body);
         if (call.action !== 'delete' || typeof call.storyId !== 'string') {
@@ -297,8 +338,9 @@ export const test = base.extend<Fixtures>({
           return;
         }
         if (mock.storyDeleteDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, mock.storyDeleteDelayMs));
-        const requestedAt = new Date().toISOString();
-        const restoreUntil = new Date(Date.now() + 30 * 86_400_000).toISOString();
+        const now = mock.nowMs ?? Date.now();
+        const requestedAt = new Date(now).toISOString();
+        const restoreUntil = new Date(now + 30 * 86_400_000).toISOString();
         mock.stories = mock.stories.filter((item) => item !== story);
         mock.deletedStories.push({
           story_id: String(story.id),
@@ -372,16 +414,128 @@ export const test = base.extend<Fixtures>({
             mock.deletedListFailureCount -= 1;
             await reply(500, { message: 'Synthetic Recently Deleted list failure' });
           } else {
-            await reply(200, mock.deletedStories.map(({ story_id, title, requested_at, restore_until }) => ({
-              story_id, title, requested_at, restore_until,
-            })));
+            const now = mock.nowMs ?? Date.now();
+            await reply(200, mock.deletedStories
+              .filter((item) => Date.parse(item.restore_until) > now)
+              .map(({ story_id, title, requested_at, restore_until }) => ({
+                story_id, title, requested_at, restore_until,
+              })));
           }
+          return;
+        }
+        if (url.pathname === '/rest/v1/rpc/list_my_removed_bookshelf_stories' && request.method() === 'POST') {
+          const now = mock.nowMs ?? Date.now();
+          await reply(200, mock.unlinkedStories
+            .filter((item) => mock.role === 'parent' && Date.parse(item.restore_until) > now)
+            .map(({ story_id, bookshelf_id, bookshelf_name, title, story_type, book_title, prompt, unlinked_at, restore_until }) => ({
+              story_id, bookshelf_id, bookshelf_name, title, story_type, book_title, prompt, unlinked_at, restore_until,
+            })));
+          return;
+        }
+        if (url.pathname === '/rest/v1/rpc/unlink_story_from_bookshelf' && request.method() === 'POST') {
+          const input = parseRecord(body);
+          const storyId = String(input.target_story_id ?? '');
+          const shelfId = String(input.target_bookshelf_id ?? '');
+          const story = mock.stories.find((item) => item.id === storyId);
+          const shelf = mock.shelves.find((item) => item.id === shelfId);
+          if (!story || !shelf || mock.role !== 'parent') {
+            await reply(403, { code: '42501', message: 'Story unavailable' });
+            return;
+          }
+          const linkedIds = Array.isArray(story.bookshelf_ids)
+            ? [...story.bookshelf_ids].map(String)
+            : [String(story.bookshelf_id || SHELF_ID)];
+          const remaining = linkedIds.filter((id) => id !== shelfId);
+          if (remaining.length > 0) {
+            story.bookshelf_ids = remaining;
+            story.bookshelf_id = remaining[0];
+          } else {
+            mock.stories = mock.stories.filter((item) => item !== story);
+          }
+          const now = mock.nowMs ?? Date.now();
+          mock.unlinkedStories.push({
+            story_id: storyId,
+            bookshelf_id: shelfId,
+            bookshelf_name: `${String(shelf.child_name ?? 'Child')}’s Bookshelf`,
+            title: typeof story.title === 'string' && story.title.trim() ? story.title.trim() : 'Untitled Story',
+            story_type: typeof story.story_type === 'string' ? story.story_type : 'personal',
+            book_title: typeof story.book_title === 'string' ? story.book_title : null,
+            prompt: typeof story.prompt === 'string' ? story.prompt : null,
+            unlinked_at: new Date(now).toISOString(),
+            restore_until: new Date(now + 30 * 86_400_000).toISOString(),
+            story: { ...story, bookshelf_ids: linkedIds },
+          });
+          await reply(200, {});
+          return;
+        }
+        if (url.pathname === '/rest/v1/rpc/restore_story_bookshelf_link' && request.method() === 'POST') {
+          const input = parseRecord(body);
+          const storyId = String(input.target_story_id ?? '');
+          const shelfId = String(input.target_bookshelf_id ?? '');
+          const now = mock.nowMs ?? Date.now();
+          const index = mock.unlinkedStories.findIndex((item) => item.story_id === storyId && item.bookshelf_id === shelfId);
+          if (index < 0 || mock.role !== 'parent' || Date.parse(mock.unlinkedStories[index].restore_until) <= now) {
+            await reply(403, { code: '42501', message: 'Story unavailable' });
+            return;
+          }
+          const [unlinked] = mock.unlinkedStories.splice(index, 1);
+          const existing = mock.stories.find((item) => item.id === storyId);
+          if (existing) {
+            const linkedIds = Array.isArray(existing.bookshelf_ids)
+              ? [...new Set([...existing.bookshelf_ids.map(String), shelfId])]
+              : [...new Set([String(existing.bookshelf_id || SHELF_ID), shelfId])];
+            existing.bookshelf_ids = linkedIds;
+          } else {
+            mock.stories.push({ ...unlinked.story, bookshelf_id: shelfId, bookshelf_ids: [shelfId] });
+          }
+          await reply(200, {});
+          return;
+        }
+        if (url.pathname === '/rest/v1/rpc/share_stories_with_owned_bookshelf' && request.method() === 'POST') {
+          const input = parseRecord(body);
+          const targetShelfId = String(input.target_bookshelf_id ?? '');
+          const storyIds = Array.isArray(input.target_story_ids) ? input.target_story_ids.map(String) : [];
+          if (mock.role !== 'parent' || !mock.shelves.some((item) => item.id === targetShelfId)) {
+            await reply(403, { code: '42501', message: 'Bookshelf unavailable' });
+            return;
+          }
+          let sharedCount = 0;
+          for (const story of mock.stories) {
+            if (!storyIds.includes(String(story.id))) continue;
+            const linkedIds = Array.isArray(story.bookshelf_ids)
+              ? story.bookshelf_ids.map(String)
+              : [String(story.bookshelf_id || SHELF_ID)];
+            if (!linkedIds.includes(targetShelfId)) {
+              story.bookshelf_ids = [...linkedIds, targetShelfId];
+              sharedCount += 1;
+            }
+          }
+          await reply(200, sharedCount);
+          return;
+        }
+        if (url.pathname === '/rest/v1/rpc/delete_owned_bookshelf' && request.method() === 'POST') {
+          const shelfId = String(parseRecord(body).target_bookshelf_id ?? '');
+          if (mock.role !== 'parent' || !mock.shelves.some((item) => item.id === shelfId)) {
+            await reply(403, { code: '42501', message: 'Bookshelf unavailable' });
+            return;
+          }
+          mock.shelves = mock.shelves.filter((item) => item.id !== shelfId);
+          mock.stories = mock.stories.flatMap((story) => {
+            const linkedIds = Array.isArray(story.bookshelf_ids)
+              ? story.bookshelf_ids.map(String)
+              : [String(story.bookshelf_id || SHELF_ID)];
+            const remaining = linkedIds.filter((id) => id !== shelfId);
+            if (!remaining.length) return [];
+            return [{ ...story, bookshelf_id: remaining[0], bookshelf_ids: remaining }];
+          });
+          await reply(200, {});
           return;
         }
         if (url.pathname === '/rest/v1/rpc/restore_story_deletion' && request.method() === 'POST') {
           const storyId = parseRecord(body).target_story_id;
+          const now = mock.nowMs ?? Date.now();
           const index = mock.deletedStories.findIndex((item) => item.story_id === storyId);
-          if (index < 0) {
+          if (index < 0 || Date.parse(mock.deletedStories[index].restore_until) <= now) {
             await reply(403, { code: '42501', message: 'Story unavailable' });
             return;
           }
@@ -420,7 +574,12 @@ export const test = base.extend<Fixtures>({
         if (table === 'profiles') rows = [{ user_id: me.id, display_name: me.name, avatar_key: 'flower' }];
         if (table === 'stories') rows = visibleStories;
         if (table === 'story_bookshelves') {
-          rows = visibleStories.map((story) => ({ story_id: story.id, bookshelf_id: story.bookshelf_id || SHELF_ID, stories: story }));
+          rows = visibleStories.flatMap((story) => {
+            const linkedIds = Array.isArray(story.bookshelf_ids)
+              ? story.bookshelf_ids.map(String)
+              : [String(story.bookshelf_id || SHELF_ID)];
+            return linkedIds.map((bookshelf_id) => ({ story_id: story.id, bookshelf_id, stories: story }));
+          });
         }
         if (request.method() === 'POST') {
           const inserted: MockRow[] = parseRows(body).map((row, index) => ({ ...row, id: row.id || `eeeeeeee-0000-4000-8000-${String(mock.stories.length + index + 1).padStart(12, '0')}` }));
@@ -690,7 +849,8 @@ export const test = base.extend<Fixtures>({
         for (const [name, value] of Object.entries(request.headers)) {
           expect(value, `Invitation token leaked in request header "${name}" for ${request.url}`).not.toContain(token);
         }
-        if (!new URL(request.url).pathname.startsWith('/functions/v1/reader-invitations')) {
+        const pathname = new URL(request.url).pathname;
+        if (!pathname.startsWith('/functions/v1/reader-invitations') && pathname !== '/functions/v1/reader-invitation-preview') {
           expect(request.body).not.toContain(token);
         }
       }

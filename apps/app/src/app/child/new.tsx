@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/auth-provider';
@@ -11,7 +11,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { StoryReveal } from '@/components/ui/motion';
 import { PaperWash } from '@/components/ui/paper-wash';
-import { BookshelfMaxWidth, FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
+import { BookshelfMaxWidth, FontFamily, FontStyle, Palette, SpacingScale, Tactile } from '@/constants/theme';
 import { familyRepository, invalidateLibraryRemoteCache } from '@/data';
 import type { BookshelfSummary, StorySummary } from '@/data/story-repository';
 import { isValidFamilyName, normalizeFamilyName } from '@/domain/family-setup';
@@ -124,15 +124,20 @@ export default function NewChildScreen() {
     <ThemedView style={styles.screen}>
       <PaperWash />
       <SafeAreaView style={styles.screen} edges={['left', 'right']}>
-        <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={[
-            styles.content,
-            {
-              paddingTop: SpacingScale.lg,
-              paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom),
-            },
-          ]}>
+        <KeyboardAvoidingView
+          style={styles.screen}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <ScrollView
+            style={styles.scroll}
+            keyboardShouldPersistTaps="handled"
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerStyle={[
+              styles.content,
+              {
+                paddingTop: SpacingScale.lg,
+                paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom),
+              },
+            ]}>
           {!createdBookshelf ? (
             <View style={styles.card}>
               <ThemedText type="title" accessibilityRole="header" style={styles.title}>Who is this Bookshelf for?</ThemedText>
@@ -259,6 +264,7 @@ export default function NewChildScreen() {
             </StoryReveal>
           )}
         </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </ThemedView>
   );
@@ -277,6 +283,7 @@ function CenteredMessage({ title, onBack }: { title: string; onBack?: () => void
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Palette.parchment },
+  scroll: { flex: 1 },
   safeArea: { flex: 1, justifyContent: 'center', backgroundColor: Palette.parchment, padding: SpacingScale.gutter },
   content: { flexGrow: 1, alignItems: 'center', gap: SpacingScale.lg, paddingHorizontal: SpacingScale.gutter },
   card: {
@@ -289,7 +296,7 @@ const styles = StyleSheet.create({
   },
   title: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold },
   field: { gap: SpacingScale.xs },
-  fieldLabel: { fontFamily: FontFamily.bodySemiBold, color: Palette.inkStrong },
+  fieldLabel: { ...FontStyle.bodySemiBold, color: Palette.inkStrong },
   input: {
     ...Tactile?.insetField,
     color: Palette.inkStrong,
@@ -315,7 +322,7 @@ const styles = StyleSheet.create({
   storyChoiceSelected: { borderColor: Palette.moss, backgroundColor: Palette.sageSoft },
   checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: Palette.insetTopBorder, backgroundColor: Palette.card, alignItems: 'center', justifyContent: 'center' },
   checkboxChecked: { borderColor: Palette.moss, backgroundColor: Palette.moss },
-  checkmark: { color: Palette.card, fontFamily: FontFamily.bodyBold, fontSize: 14, lineHeight: 18 },
+  checkmark: { color: Palette.card, ...FontStyle.bodyBold, fontSize: 14, lineHeight: 18 },
   storyText: { flex: 1, gap: 2 },
-  storyTitle: { fontFamily: FontFamily.bodySemiBold, color: Palette.inkStrong },
+  storyTitle: { ...FontStyle.bodySemiBold, color: Palette.inkStrong },
 });

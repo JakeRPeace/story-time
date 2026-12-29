@@ -1,5 +1,12 @@
 import type { StoryPromptsEnv } from './env.ts';
 import {
+  corsHeaders,
+  fetchWithTimeout,
+  isTimeoutError,
+  parseAllowedOrigins,
+  resolveAllowedOrigin,
+} from '../_shared/http.ts';
+import {
   foldStoryPromptCase,
   parseStoryPromptIdeas,
   storyPromptTopicIssue,
@@ -118,11 +125,11 @@ export function isDevSupabaseUrl(value: string | undefined): boolean {
 }
 
 function allowedRequestOrigin(origin: string | null, env: StoryPromptsEnv): string | null {
-  if (!origin) return null;
-  const configured = env.STORY_PROMPTS_ALLOWED_ORIGIN || env.MUX_UPLOAD_ALLOWED_ORIGIN || PRODUCTION_ORIGIN;
-  if (origin === configured) return configured;
-  if (isLoopbackOrigin(origin) && isDevSupabaseUrl(env.SUPABASE_URL)) return origin;
-  return null;
+  const configured = parseAllowedOrigins(
+    env.STORY_PROMPTS_ALLOWED_ORIGIN || env.MUX_UPLOAD_ALLOWED_ORIGIN,
+    PRODUCTION_ORIGIN,
+  );
+  return resolveAllowedOrigin(origin, configured, { allowLoopback: isDevSupabaseUrl(env.SUPABASE_URL) });
 }
 
 function buildUserPrompt(theme: StoryPromptTheme, topic?: string): string {
@@ -172,27 +179,6 @@ function storyPromptAccountIsInactive(user: { deleted_at?: unknown; banned_until
   return Number.isNaN(bannedUntil) || bannedUntil > Date.now();
 }
 
-function isTimeoutError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const name = (error as { name?: unknown }).name;
-  return name === 'AbortError' || name === 'TimeoutError';
-}
-
-async function fetchWithTimeout(
-  fetcher: typeof fetch,
-  input: string,
-  init: RequestInit,
-  timeoutMs: number,
-): Promise<Response> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetcher(input, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
 export function storyPromptQuotaUrl(supabaseUrl: string): string {
   return new URL('/rest/v1/rpc/consume_story_prompt_quota', supabaseUrl).toString();
 }
@@ -216,14 +202,7 @@ export function createStoryPromptsHandler(
   return async (request: Request): Promise<Response> => {
     const origin = request.headers.get('origin');
     const corsOrigin = allowedRequestOrigin(origin, env);
-    const headers = {
-      'Content-Type': 'application/json',
-      'Cache-Control': 'no-store',
-      'Vary': 'Origin',
-      ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
-      'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    };
+    const headers = corsHeaders(corsOrigin);
     const reply = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers });
 
     if (origin && !corsOrigin) return reply(403, { error: 'Story ideas are unavailable' });

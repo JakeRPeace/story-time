@@ -262,10 +262,13 @@ const {
           }),
         },
         '@/data': {
-          familyRepository: { saveProfile: async () => {} },
+          familyRepository: { saveProfile: async () => {}, deleteMyAccount: async () => {} },
+          invalidateLibraryRemoteCache() {},
           resolveBookshelfCapabilities: () => ({ canManage: false, canManageReaders: false, canViewAllStories: false, canRecordStory: true }),
           useAppStories: () => ({ repository: { listBookshelves: () => [] }, hydrated: true }),
         },
+        '@/data/child-photo-storage': { clearChildPhotoUrlCache() {} },
+        '@/data/story-seen-state': { clearSeenStoryCache() {} },
         '@/components/player/player-buttons': { PlayerButton: 'Button', PlayerLinkButton: 'LinkButton' },
         '@/components/parent-setup/family-avatar-choice': { FamilyAvatarChoice: 'Choice', FamilyAvatarMark: 'Avatar' },
         '@/components/avatar/child-avatar': { ChildAvatar: 'ChildAvatar' },
@@ -404,6 +407,7 @@ const {
         '@/auth/auth-context': { AuthContext: { Provider: 'Provider' } },
         '@/data/invite-prefill': { clearInvitePrefills() {} },
         '@/data/child-photo-storage': { clearChildPhotoUrlCache() {} },
+        '@/data/story-seen-state': { clearSeenStoryCache() {} },
         '@/data/use-app-stories': { invalidateLibraryRemoteCache() {} },
         '@/auth/pending-invitation': { clearPendingInvitationOnSignOut: async () => {} },
         '@/auth/pending-invitation-storage': { getPendingInvitationStorage: () => ({}) },
@@ -487,6 +491,7 @@ const {
       '@/data/reader-invitation-repository',
       {
         stubs: {
+          '@/data/hosted-preview': { supabaseStoriesSelected: true },
           '@/data/supabase-client': {
             getSupabaseClient: async () => ({
               functions: {

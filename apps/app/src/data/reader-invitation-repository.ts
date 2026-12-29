@@ -1,6 +1,7 @@
 import { reportClientFailure } from './client-failure-reporting';
 import { readEdgeFunctionErrorPayload } from './edge-function-error';
 import { getSupabaseClient } from './supabase-client';
+import { supabaseStoriesSelected } from './hosted-preview';
 
 export type ReaderInvitationStatus = 'pending' | 'active' | 'expired' | 'declined' | 'removed';
 
@@ -93,7 +94,7 @@ function mapReader(value: ServerReader): ReaderInvitation {
 
 /** Server-confirmed invitation and membership operations. */
 export const readerInvitationRepository: ReaderInvitationRepository = {
-  available: true,
+  available: supabaseStoriesSelected,
   async listForBookshelf(bookshelfId) {
     const response = await invoke<{ readers?: unknown }>({ action: 'list', bookshelfId });
     if (!Array.isArray(response.readers)) {

@@ -118,9 +118,22 @@ test('EXP-05: expiry warning replaces a dismissed reminder per draft', { tag: ['
   await expect(page.getByRole('button', { name: 'Finish Story' })).toBeVisible();
 });
 
-test('EXP-06: Parent-owned drafts expire on day fourteen without a warning', { tag: ['@EXP-06'] }, async ({ page }) => {
+test('EXP-06: Parent-owned drafts expire on day fourteen without a warning', { tag: ['@EXP-06'] }, async ({ page, gotoApp }) => {
   await page.clock.install({ time: startTime });
-  test.fixme(true, "Awaiting Jake: a Parent's drafts expire on day 14 with no warning.");
+  const createdAt = await createLocalDraft(page, gotoApp, 'parent');
+  await page.clock.setSystemTime(new Date(createdAt.getTime() + 7 * day + clockBoundaryMargin));
+  await page.reload();
+  await reopenLocalShelf(page, gotoApp, 'bookshelf-bitsy', 'parent');
+  await expect(page.getByRole('button', { name: 'Finish Story' })).toBeVisible();
+  await page.clock.setSystemTime(new Date(createdAt.getTime() + 11 * day + clockBoundaryMargin));
+  await page.reload();
+  await reopenLocalShelf(page, gotoApp, 'bookshelf-bitsy', 'parent');
+  await expect(page.getByText('This draft will be deleted in 3 days. Finish your Story to keep it.', { exact: true })).toBeVisible();
+  await page.clock.setSystemTime(new Date(createdAt.getTime() + 14 * day + clockBoundaryMargin));
+  await page.reload();
+  await reopenLocalShelf(page, gotoApp, 'bookshelf-bitsy', 'parent');
+  await expect(page.getByText('This draft will be deleted in 3 days. Finish your Story to keep it.', { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('draft-expiry-row')).toHaveCount(0);
 });
 
 test('EXP-07: restored draft does not auto-expire', { tag: ['@EXP-07'] }, async ({ page, gotoApp }) => {

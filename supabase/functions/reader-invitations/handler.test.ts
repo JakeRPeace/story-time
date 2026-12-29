@@ -293,7 +293,7 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
           ...snapshot,
         });
       }
-      if (options.action === 'accept') {
+      if (options.action === 'accept' || options.action === 'decline') {
         const tokenHash = /token_hash\.eq\.([0-9a-f]{64})/.exec(url.searchParams.get('or') ?? '')?.[1]
           ?? 'b'.repeat(64);
         return jsonResponse({

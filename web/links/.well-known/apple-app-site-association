@@ -9,6 +9,10 @@
           {
             "/": "/auth/callback",
             "comment": "Matches magic-link sign-in and Reader invitation callback URLs"
+          },
+          {
+            "/": "/auth/callback/",
+            "comment": "Matches trailing-slash magic-link sign-in and Reader invitation callback URLs"
           }
         ]
       }

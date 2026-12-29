@@ -64,3 +64,7 @@ export function isHostedPreviewEnabled(): boolean {
 export const supabaseStoriesSelected = isHostedPreviewEnabled() &&
   process.env.EXPO_PUBLIC_STORY_REPOSITORY !== 'local' &&
   process.env.EXPO_PUBLIC_AUTH_PROVIDER !== 'local';
+
+export function isSupabaseClientEnabled(): boolean {
+  return isHostedPreviewEnabled() && process.env.EXPO_PUBLIC_AUTH_PROVIDER !== 'local';
+}

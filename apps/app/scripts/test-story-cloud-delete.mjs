@@ -65,9 +65,16 @@ await supabaseStoryRepository.restoreStory(storyId, parent, bookshelfId);
 assert.deepEqual(rpcCalls.at(-1), { name: 'restore_story_bookshelf_link', options: {
   target_story_id: storyId, target_bookshelf_id: bookshelfId,
 } });
-testRpcResult = { data: [{ story_id: storyId, title: 'Juniper Test', requested_at: '2026-11-01T00:00:00.000Z', restore_until: '2026-12-01T00:00:00.000Z' }], error: null };
+const futureRequestedAt = new Date(Date.now() - 86_400_000).toISOString();
+const futureRestoreUntil = new Date(Date.now() + 29 * 86_400_000).toISOString();
+testClient.rpc = async (name, options) => {
+  rpcCalls.push({ name, options });
+  if (name === 'list_my_removed_bookshelf_stories') return { data: [], error: null };
+  return testRpcResult;
+};
+testRpcResult = { data: [{ story_id: storyId, title: 'Juniper Test', requested_at: futureRequestedAt, restore_until: futureRestoreUntil }], error: null };
 assert.deepEqual(await supabaseStoryRepository.listDeletedStories(parent), [{
-  id: storyId, title: 'Juniper Test', requestedAt: '2026-11-01T00:00:00.000Z', restoreUntil: '2026-12-01T00:00:00.000Z',
+  id: storyId, title: 'Juniper Test', requestedAt: futureRequestedAt, restoreUntil: futureRestoreUntil, kind: 'deleted',
 }]);
 testRpcResult = { data: null, error: { code: '42501' } };
 await assert.rejects(supabaseStoryRepository.restoreDeletedStory(storyId, parent), {

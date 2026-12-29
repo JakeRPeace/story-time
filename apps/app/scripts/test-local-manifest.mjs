@@ -61,6 +61,7 @@ try {
         target.delete();
       }
       if (moveFaults.interrupted) throw new Error('Move interrupted');
+      if (moveFaults.clipCopy && target.name.endsWith('.mp4.tmp')) throw new Error('Clip move interrupted');
       if (moveFaults.clipPromotion && target.name.endsWith('.mp4')) {
         delete moveFaults.clipPromotion;
         throw new Error('Clip move interrupted');
@@ -1562,7 +1563,7 @@ try {
     assert.equal(next.useLocalStories().pendingTakeNeedsCheck, false);
     assert.deepEqual(pendingBadFiles(), []);
     assert.equal(files.has(uri), action === 'dismiss');
-    assert.equal(events.some(event => /^delete:.*\.(mov|mp4)$/.test(event)), action === 'recover');
+    assert.equal(events.some(event => /^delete:.*\.(mov|mp4)$/.test(event)), false);
     await launch();
     assert.equal(files.has('cache/Camera/old.mov'), false); // Sweeping is re-enabled only after removing quarantine.
     assert.equal(files.has(uri), false);
@@ -1581,12 +1582,14 @@ try {
     assert.equal(next.useLocalStories().pendingTakeNeedsCheck, true);
     const relaunched = await launch();
     assert.equal(relaunched.useLocalStories().pendingTakeNeedsCheck, true);
-    if (failure !== 'no video') assert.equal(files.get(uri), 'camera clip');
+    if (failure === 'no video') assert.equal(files.has(uri), false);
+    else if (failure === 'marker write' || failure === 'clip copy') assert.equal(files.get(uri), 'camera clip');
+    else assert.equal([...files.values()].includes('camera clip'), true, 'moved clip remains durably on disk across retry');
     delete moveFaults.recoveryWrite;
     delete moveFaults.clipCopy;
     delete moveFaults.manifestWrite;
-    // Retry an interrupted recovery using the marker it already wrote.
-    files.set(uri, 'camera clip');
+    // Retry an interrupted recovery using the marker it already wrote (and moved stage/dest if present).
+    if (failure === 'no video') files.set(uri, 'camera clip');
     await relaunched.recoverPendingTake(valid.bookshelfId);
     assert.deepEqual(pendingBadFiles(), []);
     assert.equal(store.readPendingTake(), null);
@@ -2495,7 +2498,11 @@ try {
     dismissDraftReminder: async (storage, draftId) => storage.setItem(reminderKey(draftId), 'dismissed'),
     Alert: { alert: (...args) => uiState.alerts.push(args) },
     Platform: { get OS() { return uiState.os; } }, StyleSheet: { create: value => value },
-    Palette: {}, Radii: {}, SpacingScale: {}, Shadows: {}, Tactile: {}, FontFamily: { bodySemiBold: 'body-semibold' }, BookshelfMaxWidth: 100,
+    Palette: {}, Radii: {}, SpacingScale: {}, Shadows: {}, Tactile: {}, FontFamily: { bodySemiBold: 'body-semibold' }, FontStyle: {}, BookshelfMaxWidth: 100,
+    ProfileSetupCard: 'ProfileSetupCard', StoryReveal: 'StoryReveal', PaperWash: 'PaperWash',
+    useAppActivityGuard() {},
+    readerInvitationRepository: { listReaders: async () => [] },
+    requireOptionalNativeModule: () => null,
     ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', ScrollView: 'ScrollView', View: 'View', SafeAreaView: 'SafeAreaView', KeyboardAvoidingView: 'KeyboardAvoidingView',
     Keyboard: { dismiss() {} },
     ThemedText: 'ThemedText', ThemedView: 'ThemedView', PlayerButton: 'PlayerButton', PlayerLinkButton: 'PlayerLinkButton',
@@ -2529,20 +2536,22 @@ try {
   };
   const uiStubSpecifiers = [
     'react', 'react/jsx-runtime', 'react-native', 'react-native-safe-area-context',
-    'expo-router', 'expo-router/react-navigation',
+    'expo', 'expo-router', 'expo-router/react-navigation',
     '@react-native-async-storage/async-storage',
     '@/auth/auth-provider', '@/auth/story-viewer',
     '@/components/bookshelf/bookshelf-header', '@/components/bookshelf/empty-bookshelf',
     '@/components/bookshelf/story-card', '@/components/bookshelf/story-time-view', '@/components/dev/dev-login-panel',
     '@/components/dev/optional-dev-login',
+    '@/components/parent-setup/profile-setup-card',
     '@/components/player/autoplay-intent', '@/components/player/player-buttons',
     '@/components/readers/readers-helpers',
     '@/components/record/bookshelf-picker', '@/components/record/bookshelf-picker-state',
     '@/components/record/camera-recorder', '@/components/record/draft-review',
     '@/components/record/story-selection',
     '@/components/themed-text', '@/components/themed-view',
-    '@/constants/theme', '@/data', '@/data/client-failure-reporting', '@/data/draft-expiry-notice', '@/data/story-repository', '@/data/story-seen-state',
-    '@/fixtures/family', '@/lib/haptics', '@/lib/safe-area-content',
+    '@/components/ui/motion', '@/components/ui/paper-wash',
+    '@/constants/theme', '@/data', '@/data/client-failure-reporting', '@/data/draft-expiry-notice', '@/data/reader-invitation-repository', '@/data/story-repository', '@/data/story-seen-state',
+    '@/fixtures/family', '@/lib/app-activity-guard', '@/lib/haptics', '@/lib/safe-area-content',
   ];
   const { PENDING_TAKE_UNSAVED_MESSAGE } = localManifestCore;
   const nodes = value => Array.isArray(value) ? value.flatMap(nodes) : value && typeof value === 'object'
@@ -2648,7 +2657,9 @@ try {
     const next = await launch();
     renderSnapshot(next);
     const dismiss = button(Bookshelf(), 'dismiss-pending-check');
-    const dismissalCopy = "The unsaved recording will be deleted from this phone. This can’t be undone.";
+    const dismissalCopy = platform === 'web'
+      ? "The unsaved recording will be deleted from this browser. This can’t be undone."
+      : "The unsaved recording will be deleted from this phone. This can’t be undone.";
     for (const confirmed of [false, true]) {
       consent = confirmed;
       const dismissAction = dismiss.props.onPress();

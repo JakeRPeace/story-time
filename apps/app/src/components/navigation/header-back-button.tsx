@@ -26,7 +26,7 @@ export function HeaderBackButton({
       <View style={styles.iconBox}>
         <GardenArtwork variant="icon-back" color={color} />
       </View>
-      <Text style={[styles.headerBackLabel, { color }]}>{label}</Text>
+      <Text maxFontSizeMultiplier={1.35} style={[styles.headerBackLabel, { color }]}>{label}</Text>
     </Pressable>
   );
 }

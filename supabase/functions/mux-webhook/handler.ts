@@ -1,3 +1,5 @@
+import { DEFAULT_SUPABASE_FETCH_TIMEOUT_MS, fetchWithTimeout } from '../_shared/http.ts';
+
 type Environment = Partial<Record<
   'MUX_WEBHOOK_SIGNING_SECRET' | 'SUPABASE_URL' | 'SUPABASE_SERVICE_ROLE_KEY', string
 >>;
@@ -273,12 +275,24 @@ export function createMuxWebhookHandler(
     }
 
     try {
-      const response = await fetcher(new URL('/rest/v1/rpc/' + rpcName, baseUrl), {
+      const response = await fetchWithTimeout(fetcher, new URL('/rest/v1/rpc/' + rpcName, baseUrl), {
         method: 'POST',
         headers: serviceHeaders,
         body: JSON.stringify(rpcBody),
-      });
-      if (!response.ok) return reply(503, { error: 'Webhook processing unavailable' });
+      }, DEFAULT_SUPABASE_FETCH_TIMEOUT_MS);
+      if (!response.ok) {
+        if ([400, 403, 404, 409].includes(response.status)) {
+          let pgCode = '';
+          try {
+            const payload = await response.json() as { code?: unknown };
+            if (typeof payload?.code === 'string') pgCode = payload.code;
+          } catch { /* Non-JSON 4xx stays retryable unless known permanent PG code. */ }
+          if (['22023', '42501', '23505'].includes(pgCode)) {
+            return reply(200, { received: true });
+          }
+        }
+        return reply(503, { error: 'Webhook processing unavailable' });
+      }
       return reply(200, { received: true });
     } catch {
       return reply(503, { error: 'Webhook processing unavailable' });

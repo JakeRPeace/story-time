@@ -13,12 +13,22 @@ export function legacySupabaseSessionKeys(supabaseUrl: string): [string, string]
   return [sessionKey, `${sessionKey}-code-verifier`];
 }
 
+function legacyMigrationSentinelKey(supabaseUrl: string): string {
+  const host = new URL(supabaseUrl).hostname;
+  const projectRef = host.split('.')[0];
+  return `sb-${projectRef}-secure-store-migrated`;
+}
+
 /** Copy pre-SecureStore sessions and remove old copies only after SecureStore confirms them. */
 export async function migrateLegacySupabaseSession(
   oldStorage: SessionStorageLike,
   secureStorage: SessionStorageLike,
   supabaseUrl: string,
 ): Promise<void> {
+  const sentinelKey = legacyMigrationSentinelKey(supabaseUrl);
+  if (await oldStorage.getItem(sentinelKey) === '1') return;
+
+  let allConfirmed = true;
   for (const key of legacySupabaseSessionKeys(supabaseUrl)) {
     const oldValue = await oldStorage.getItem(key);
     if (oldValue === null) continue;
@@ -29,6 +39,11 @@ export async function migrateLegacySupabaseSession(
     const confirmedValue = await secureStorage.getItem(key);
     if (confirmedValue === oldValue || (secureValue !== null && confirmedValue === secureValue)) {
       await oldStorage.removeItem(key);
+    } else {
+      allConfirmed = false;
     }
+  }
+  if (allConfirmed) {
+    await oldStorage.setItem(sentinelKey, '1');
   }
 }

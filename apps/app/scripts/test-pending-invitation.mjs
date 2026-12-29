@@ -119,14 +119,9 @@ const {
     const effects = [];
     const cleanupCalls = [];
     const stubs = {
-      '@expo-google-fonts/cormorant-garamond/500Medium': { CormorantGaramond_500Medium: 'font' },
-      '@expo-google-fonts/cormorant-garamond/500Medium_Italic': { CormorantGaramond_500Medium_Italic: 'font' },
-      '@expo-google-fonts/cormorant-garamond/600SemiBold': { CormorantGaramond_600SemiBold: 'font' },
-      '@expo-google-fonts/lora/400Regular': { Lora_400Regular: 'font' },
       '@expo-google-fonts/lora/500Medium': { Lora_500Medium: 'font' },
       '@expo-google-fonts/lora/500Medium_Italic': { Lora_500Medium_Italic: 'font' },
       '@expo-google-fonts/lora/600SemiBold': { Lora_600SemiBold: 'font' },
-      '@expo-google-fonts/lora/700Bold': { Lora_700Bold: 'font' },
       'expo-font': { useFonts: () => [true, null] },
       'expo-router': { ...DEFAULT_STUBS['expo-router'], usePathname: () => pathname },
       'expo-splash-screen': { preventAutoHideAsync() {}, hideAsync() {} },
@@ -331,7 +326,7 @@ const {
   await clearPendingInvitationOnSignOut(storage);
 
   const callbackSource = await readFile(new URL('../src/app/auth/callback.tsx', import.meta.url), 'utf8');
-  assert.match(callbackSource, /useEffect\(\(\) => \{\s*if \(status !== 'readers-unavailable' \|\| invitationEpochRef\.current !== getPendingInvitationEpoch\(\)\) return;\s*void clearStoredPendingInvitation\(\);\s*\}, \[status\]\);/,
+  assert.match(callbackSource, /useEffect\(\(\) => \{\s*if \(status !== 'readers-unavailable' \|\| invitationEpochRef\.current !== getPendingInvitationEpoch\(\)\) return;\s*clearActiveInvitationMemory\(\);\s*void clearStoredPendingInvitation\(\);\s*\}, \[status\]\);/,
     'callback clears an unavailable invite after the status commits and only for the current invitation epoch');
   const switchAccountSource = callbackSource.split('async function switchAccount() {')[1]?.split('\n  async function acceptInvitation()')[0];
   assert.match(switchAccountSource ?? '', /await switchInvitationAccount\(\s*\(\) => clearPendingInvitationOnSignOut\(getPendingInvitationStorage\(\)\)/,

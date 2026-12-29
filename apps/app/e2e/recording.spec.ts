@@ -213,10 +213,37 @@ test('REC-20: note label, length limit, save, and error copy are covered', { tag
   await expect(page.getByText(apos("We couldn't save this note. Try again."))).toBeVisible();
 });
 
-test('REC-21: non-owner cannot change a Story note', { tag: ['@REC-21'] }, async () => {
-  test.fixme(true, "Vivi's PR: non-owner note feedback is not surfaced as specified.");
+test('REC-21: non-owner cannot change a Story note', { tag: ['@REC-21'] }, async ({ page, gotoApp }) => {
+  await gotoApp('/', 'local');
+  await page.getByTestId('dev-login-parent').click();
+  await page.getByRole('link').filter({ hasText: /Bookshelf/ }).first().click();
+  await page.getByRole('link', { name: /Grandma/ }).first().click();
+  await expect(page.getByTestId('story-note-readonly-notice')).toBeVisible();
+  await expect(page.getByTestId('story-note-edit-input')).toHaveCount(0);
+  await expect(page.getByTestId('save-story-note')).toHaveCount(0);
 });
 
-test('REC-22: hosted owner edits a published note', { tag: ['@REC-22'] }, async () => {
-  test.skip(true, 'Not built: hosted published-note editing is not implemented.');
+test('REC-22: hosted owner edits a published note', { tag: ['@REC-22'] }, async ({ mock, page, loginAs, gotoApp }) => {
+  const storyId = 'eeeeeeee-0000-4000-8000-000000000220';
+  mock.stories = [{
+    id: storyId,
+    bookshelf_id: SHELF_ID,
+    created_by: 'bbbbbbbb-0000-4000-8000-000000000002',
+    story_type: 'personal',
+    title: 'Hosted Note Synthetic Story',
+    note: 'Original synthetic note',
+    author: null,
+    prompt: null,
+    created_at: '2026-09-03T12:00:00.000Z',
+    media_paths: ['qa-synthetic.webm'],
+    media_provider: 'storage',
+  }];
+  await loginAs('reader');
+  await gotoApp(`/story/${storyId}?bookshelfId=${SHELF_ID}`);
+  const noteInput = page.getByTestId('story-note-edit-input');
+  await expect(noteInput).toHaveValue('Original synthetic note');
+  await noteInput.fill('Updated hosted synthetic note');
+  await page.getByTestId('save-story-note').click();
+  await expect(page.getByText('Note saved')).toBeVisible();
+  expect(mock.stories[0].note).toBe('Updated hosted synthetic note');
 });

@@ -112,14 +112,28 @@ assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
 }), 'shared');
 assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
   platform: 'android',
+  androidCanDetectDismissal: true,
   nativeShare: async () => ({ action: 'sharedAction', activityType: null }),
   sharedAction: 'sharedAction',
 }), 'dismissed');
 assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
   platform: 'android',
+  androidCanDetectDismissal: true,
   nativeShare: async () => ({ action: 'sharedAction' }),
   sharedAction: 'sharedAction',
 }), 'dismissed');
+assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
+  platform: 'android',
+  androidCanDetectDismissal: false,
+  nativeShare: async () => ({ action: 'sharedAction' }),
+  sharedAction: 'sharedAction',
+}), 'shared');
+assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
+  platform: 'android',
+  androidCanDetectDismissal: true,
+  nativeShare: async () => ({ action: 'sharedAction', activityType: 'copied' }),
+  sharedAction: 'sharedAction',
+}), 'copied');
 assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
   platform: 'android',
   nativeShare: async () => ({ action: 'sharedAction', activityType: 'chosen' }),

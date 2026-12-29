@@ -87,8 +87,17 @@ function nextGeneration(): string {
   return `g${Date.now().toString(36)}${generationSequence.toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 }
 
-async function deleteGenerationChunks(secureStore: SecureStoreLike, safeKey: string, generation: string): Promise<void> {
-  let index = 0;
+async function deleteGenerationChunks(
+  secureStore: SecureStoreLike,
+  safeKey: string,
+  generation: string,
+  knownCount = 0,
+): Promise<void> {
+  const count = Math.max(0, knownCount);
+  for (let index = 0; index < count; index += 1) {
+    await secureStore.deleteItemAsync(generationChunkKey(safeKey, generation, index));
+  }
+  let index = count;
   while (await secureStore.getItemAsync(generationChunkKey(safeKey, generation, index)) !== null) {
     await secureStore.deleteItemAsync(generationChunkKey(safeKey, generation, index));
     index += 1;
@@ -118,20 +127,22 @@ export function createSecureStoreAdapter(secureStore: SecureStoreLike): SessionS
   }
 
   return {
-    async getItem(key) {
-      const safeKey = sanitizeSecureStoreKey(key);
-      const pointerValue = await secureStore.getItemAsync(`${safeKey}${CHUNK_COUNT_SUFFIX}`);
-      if (pointerValue !== null) {
-        const pointer = parsePointer(pointerValue);
-        if (!pointer) return null;
-        const chunks = await Promise.all(
-          Array.from({ length: pointer.count }, (_, index) =>
-            secureStore.getItemAsync(generationChunkKey(safeKey, pointer.generation, index))),
-        );
-        if (chunks.some((chunk) => chunk === null)) return null;
-        return (chunks as string[]).join('');
-      }
-      return secureStore.getItemAsync(safeKey);
+    getItem(key) {
+      return serialize(async () => {
+        const safeKey = sanitizeSecureStoreKey(key);
+        const pointerValue = await secureStore.getItemAsync(`${safeKey}${CHUNK_COUNT_SUFFIX}`);
+        if (pointerValue !== null) {
+          const pointer = parsePointer(pointerValue);
+          if (!pointer) return null;
+          const chunks = await Promise.all(
+            Array.from({ length: pointer.count }, (_, index) =>
+              secureStore.getItemAsync(generationChunkKey(safeKey, pointer.generation, index))),
+          );
+          if (chunks.some((chunk) => chunk === null)) return null;
+          return (chunks as string[]).join('');
+        }
+        return secureStore.getItemAsync(safeKey);
+      });
     },
 
     setItem(key, value) {
@@ -153,7 +164,8 @@ export function createSecureStoreAdapter(secureStore: SecureStoreLike): SessionS
           await writeValue(safeKey, value);
           await secureStore.deleteItemAsync(countKey);
           for (const generation of knownGenerations) {
-            await deleteGenerationChunks(secureStore, safeKey, generation);
+            const knownCount = currentPointer?.generation === generation ? currentPointer.count : 0;
+            await deleteGenerationChunks(secureStore, safeKey, generation, knownCount);
           }
           await secureStore.deleteItemAsync(generationsKey);
           return;
@@ -166,16 +178,26 @@ export function createSecureStoreAdapter(secureStore: SecureStoreLike): SessionS
         // Keep an inventory so removeItem can erase interrupted and previous
         // generations even when the active count/pointer is damaged.
         await writeValue(generationsKey, JSON.stringify(nextGenerations));
-        await Promise.all(chunks.map((chunk, index) =>
-          writeValue(generationChunkKey(safeKey, generation, index), chunk)));
-
-        // This is the commit point. Readers keep using the old generation
-        // until every chunk in the new one has been written.
-        await writeValue(countKey, `g:${generation}:${chunks.length}`);
+        try {
+          await Promise.all(chunks.map((chunk, index) =>
+            writeValue(generationChunkKey(safeKey, generation, index), chunk)));
+          // This is the commit point. Readers keep using the old generation
+          // until every chunk in the new one has been written.
+          await writeValue(countKey, `g:${generation}:${chunks.length}`);
+        } catch (error) {
+          await deleteGenerationChunks(secureStore, safeKey, generation, chunks.length).catch(() => {});
+          if (knownGenerations.length > 0) {
+            await writeValue(generationsKey, JSON.stringify(knownGenerations)).catch(() => {});
+          } else {
+            await secureStore.deleteItemAsync(generationsKey).catch(() => {});
+          }
+          throw error;
+        }
         await secureStore.deleteItemAsync(safeKey);
 
         for (const oldGeneration of knownGenerations) {
-          await deleteGenerationChunks(secureStore, safeKey, oldGeneration);
+          const knownCount = currentPointer?.generation === oldGeneration ? currentPointer.count : 0;
+          await deleteGenerationChunks(secureStore, safeKey, oldGeneration, knownCount);
         }
         await writeValue(generationsKey, JSON.stringify([generation]));
       });
@@ -198,7 +220,8 @@ export function createSecureStoreAdapter(secureStore: SecureStoreLike): SessionS
         await secureStore.deleteItemAsync(safeKey);
         await secureStore.deleteItemAsync(countKey);
         for (const generation of knownGenerations) {
-          await deleteGenerationChunks(secureStore, safeKey, generation);
+          const knownCount = pointer?.generation === generation ? pointer.count : 0;
+          await deleteGenerationChunks(secureStore, safeKey, generation, knownCount);
         }
         await secureStore.deleteItemAsync(generationsKey);
       });

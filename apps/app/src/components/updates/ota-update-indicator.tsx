@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
+import { FontStyle, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { isHostedPreviewEnabled } from '@/data/hosted-preview';
 import {
   hasAnyAppActivityGuard,
@@ -342,7 +342,7 @@ const styles = StyleSheet.create({
     borderColor: Palette.errorRule,
   },
   bannerText: {
-    fontFamily: FontFamily.bodySemiBold,
+    ...FontStyle.bodySemiBold,
     fontSize: 13.5,
     lineHeight: 18,
     color: Palette.inkStrong,
@@ -354,13 +354,15 @@ const styles = StyleSheet.create({
     color: Palette.errorInk,
   },
   reloadButton: {
+    minHeight: SpacingScale.touchTarget,
+    justifyContent: 'center',
     paddingHorizontal: SpacingScale.md,
     paddingVertical: SpacingScale.xs + 2,
     borderRadius: Radii.pill,
     backgroundColor: Palette.moss,
   },
   reloadButtonLabel: {
-    fontFamily: FontFamily.bodySemiBold,
+    ...FontStyle.bodySemiBold,
     fontSize: 12.5,
     color: Palette.card,
   },
@@ -381,7 +383,7 @@ const styles = StyleSheet.create({
     opacity: 0.72,
   },
   badgeText: {
-    fontFamily: FontFamily.bodySemiBold,
+    ...FontStyle.bodySemiBold,
     fontSize: 12,
     lineHeight: 16,
     color: Palette.ink,

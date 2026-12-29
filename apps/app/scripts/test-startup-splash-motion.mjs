@@ -298,14 +298,9 @@ nativeMotionStubs.created = [];
 
   try {
     const stubs = {
-      '@expo-google-fonts/cormorant-garamond/500Medium': { CormorantGaramond_500Medium: 'f' },
-      '@expo-google-fonts/cormorant-garamond/500Medium_Italic': { CormorantGaramond_500Medium_Italic: 'f' },
-      '@expo-google-fonts/cormorant-garamond/600SemiBold': { CormorantGaramond_600SemiBold: 'f' },
-      '@expo-google-fonts/lora/400Regular': { Lora_400Regular: 'f' },
       '@expo-google-fonts/lora/500Medium': { Lora_500Medium: 'f' },
       '@expo-google-fonts/lora/500Medium_Italic': { Lora_500Medium_Italic: 'f' },
       '@expo-google-fonts/lora/600SemiBold': { Lora_600SemiBold: 'f' },
-      '@expo-google-fonts/lora/700Bold': { Lora_700Bold: 'f' },
       'expo-font': { useFonts: () => [false, null] },
       'expo-router': { ...DEFAULT_STUBS['expo-router'], usePathname: () => '/' },
       'expo-splash-screen': {
