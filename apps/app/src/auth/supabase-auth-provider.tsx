@@ -7,6 +7,7 @@ import { AuthContext } from '@/auth/auth-context';
 import { clearInvitePrefills } from '@/data/invite-prefill';
 import { clearPendingInvitationOnSignOut } from '@/auth/pending-invitation';
 import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
+import { clearAppClipInvitation } from '@/auth/reader-clip-handoff';
 import type { AuthContextValue, Session, Role } from '@/auth/types';
 import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
 import { reportClientFailure, withFailurePhase } from '@/data/client-failure-reporting';
@@ -39,6 +40,7 @@ async function appSession(session: SupabaseSession | null, client: SupabaseClien
     identity: {
       id: session.user.id,
       displayName,
+      ...(session.user.email ? { email: session.user.email } : {}),
       bookshelfRoles,
       profileComplete: !!profile.data,
       ...(avatarKey === 'flower' || avatarKey === 'leaf' || avatarKey === 'bird' || avatarKey === 'book'
@@ -56,6 +58,7 @@ function fallbackSession(session: SupabaseSession): Session {
       displayName: typeof metadataName === 'string' && metadataName.trim()
         ? metadataName.trim()
         : 'Signed-in account',
+      ...(session.user.email ? { email: session.user.email } : {}),
       bookshelfRoles: {},
     },
   };
@@ -149,6 +152,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
             clearSeenStoryCache();
             invalidateLibraryRemoteCache();
             void clearPendingInvitationOnSignOut(getPendingInvitationStorage()).catch(() => {});
+            void clearAppClipInvitation();
             updateSession(next);
             return;
           }
@@ -258,6 +262,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
     signOut: async () => {
       clearInvitePrefills();
       const cleanup = clearPendingInvitationOnSignOut(getPendingInvitationStorage()).catch(() => {});
+      void clearAppClipInvitation();
       try {
         const client = await getSupabaseClient();
         let signOutError: unknown;

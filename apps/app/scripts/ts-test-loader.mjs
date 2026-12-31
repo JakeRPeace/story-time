@@ -96,6 +96,11 @@ export const DEFAULT_STUBS = {
   },
   'expo': { requireOptionalNativeModule: () => null },
   'expo-constants': { __esModule: true, default: { expoConfig: { extra: {} } } },
+  'expo-linking': {
+    createURL: (path) => `com.alipeace.familystory://${path}`,
+    getInitialURL: async () => null,
+    useURL: () => null,
+  },
   'expo-router': {
     DefaultTheme: {},
     Link: 'Link',

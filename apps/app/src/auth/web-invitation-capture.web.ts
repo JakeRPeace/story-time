@@ -1,4 +1,4 @@
-import { isAuthCallbackPath } from './auth-redirect';
+import { isAuthCallbackPath, isInvitePath } from './auth-redirect';
 import { parseInvitationFragment } from './pending-invitation';
 
 export type WebInvitationCaptureSnapshot = {
@@ -35,7 +35,7 @@ function captureCurrentInvitation() {
 
   const href = window.location.href;
   const url = new URL(href);
-  const onCallbackPath = isAuthCallbackPath(url.pathname);
+  const onCallbackPath = isAuthCallbackPath(url.pathname) || isInvitePath(url.pathname);
   const hasFragment = href.includes('#');
   const hasTokenQuery = url.searchParams.has('token');
   if (!hasFragment && !hasTokenQuery) return;

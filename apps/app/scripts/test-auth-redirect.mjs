@@ -9,15 +9,24 @@ import { loadTsModule } from './ts-test-loader.mjs';
 const {
   APP_AUTH_SCHEME,
   AUTH_CALLBACK_PATH,
+  INVITE_PATH,
   getConfiguredAuthLinkHost,
   isAllowedAuthRedirect,
   isAllowedDevelopmentAuthRedirect,
   isAuthCallbackPath,
+  isInvitePath,
   resolveAuthRedirectUrl,
 } = loadTsModule('@/auth/auth-redirect');
 
 assert.equal(AUTH_CALLBACK_PATH, '/auth/callback');
+assert.equal(INVITE_PATH, '/invite');
 assert.equal(APP_AUTH_SCHEME, 'com.alipeace.familystory:');
+for (const matchingInvite of ['/invite', '/invite/', '/invite///']) {
+  assert.equal(isInvitePath(matchingInvite), true, `${matchingInvite} matches the invite path`);
+}
+for (const nonMatchingInvite of ['', '/', '/invite/extra', '/auth/callback', null, undefined]) {
+  assert.equal(isInvitePath(nonMatchingInvite), false, `${String(nonMatchingInvite)} does not match the invite path`);
+}
 for (const matchingPath of ['/auth/callback', '/auth/callback/', '/auth/callback///']) {
   assert.equal(isAuthCallbackPath(matchingPath), true, `${matchingPath} matches the auth callback path`);
 }
@@ -233,6 +242,113 @@ const landingStyleHash = sha256(callbackLandingHtml.match(/<style>([\s\S]*?)<\/s
 const landingScriptHash = sha256(callbackLandingHtml.match(/<script>([\s\S]*?)<\/script>/)[1]);
 assert.ok(headersText.includes(`'sha256-${landingStyleHash}'`), '_headers CSP style-src matches index.html');
 assert.ok(headersText.includes(`'sha256-${landingScriptHash}'`), '_headers CSP script-src matches index.html');
+
+// Dedicated /invite Pages Function, app-only landing page, CSP hashes, and AASA App Clip registration.
+const { onRequest: inviteRouteHandler } = loadTsModule(
+  new URL('../../../web/links/functions/invite.ts', import.meta.url),
+);
+const inviteFallback = new Response('invite-page');
+assert.equal(
+  await inviteRouteHandler({
+    request: new Request('https://story.example.test/invite/'),
+    next: async () => inviteFallback,
+  }),
+  inviteFallback,
+);
+for (const suffix of ['', '?code=ignored', '/?token=ignored']) {
+  const redirect = await inviteRouteHandler({
+    request: new Request('https://story.example.test/invite' + suffix),
+    next: async () => inviteFallback,
+  });
+  assert.equal(redirect.status, 302);
+  assert.equal(redirect.headers.get('location'), '/invite/');
+  assert.equal(redirect.headers.get('cache-control'), 'no-store');
+}
+
+const inviteLandingHtml = await readFile(
+  new URL('../../../web/links/invite/index.html', import.meta.url),
+  'utf8',
+);
+assert.doesNotMatch(inviteLandingHtml, /family-story-app\.pages\.dev|Continue in browser/i, '/invite landing page stays app-only');
+const inviteStyleHash = sha256(inviteLandingHtml.match(/<style>([\s\S]*?)<\/style>/)[1]);
+const inviteScriptHash = sha256(inviteLandingHtml.match(/<script>([\s\S]*?)<\/script>/)[1]);
+assert.ok(headersText.includes(`'sha256-${inviteStyleHash}'`), '_headers CSP style-src matches invite/index.html');
+assert.ok(headersText.includes(`'sha256-${inviteScriptHash}'`), '_headers CSP script-src matches invite/index.html');
+
+const inviteHash = '#token=' + 'a'.repeat(64);
+for (const [hash, status, payload, canOpenApp] of [
+  [inviteHash, 200, { valid: true }, true],
+  [inviteHash, 503, { valid: false }, true],
+  [inviteHash, 200, { valid: false, unavailable: true }, true],
+  [inviteHash, 200, {}, true],
+  [inviteHash, 200, { valid: false }, false],
+  [inviteHash + '&token=' + 'b'.repeat(64), 200, {}, false],
+  ['#token=short', 200, {}, false],
+]) {
+  const location = new URL('https://story.example.test/invite/' + hash);
+  const history = { replaceState(_state, _title, url) { location.href = new URL(url, location); } };
+  const makeButton = () => ({ hidden: true, addEventListener(event, fn) { assert.equal(event, 'click'); this.click = fn; } });
+  const openApp = makeButton();
+  const storeLink = { hidden: true, href: '' };
+  const heading = { textContent: '' };
+  const copy = { textContent: '' };
+  const recovery = { hidden: true };
+  const elements = {
+    'invite-heading': heading,
+    'invite-copy': copy,
+    'store-link': storeLink,
+    'open-app': openApp,
+    'recovery-hint': recovery,
+  };
+  const document = { getElementById: (id) => elements[id] };
+  const previews = [];
+  const fetch = async (path, options) => {
+    if (path === '/api/app-store') return Response.json({});
+    previews.push([path, options.method, JSON.parse(options.body)]);
+    return Response.json(payload, { status });
+  };
+  runInNewContext(inviteLandingHtml.match(/<script>([\s\S]+?)<\/script>/)[1], {
+    document, location, window: { location }, history, URLSearchParams, URL, fetch,
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(previews, hash === inviteHash
+    ? [['/api/invite-preview', 'POST', { token: 'a'.repeat(64) }]]
+    : []);
+  assert.equal(location.href, 'https://story.example.test/invite/');
+  assert.equal(openApp.hidden, !canOpenApp);
+  assert.equal(recovery.hidden, !canOpenApp);
+  if (canOpenApp) {
+    openApp.click();
+    assert.equal(location.href, 'com.alipeace.familystory:///invite' + inviteHash);
+  } else if (hash === inviteHash) {
+    assert.match(copy.textContent, /no longer available/);
+  }
+}
+
+const aasa = JSON.parse(await readFile(
+  new URL('../../../web/links/.well-known/apple-app-site-association', import.meta.url),
+  'utf8',
+));
+assert.deepEqual(aasa.appclips?.apps, ['T2TFJL5T26.com.alipeace.familystory.ReaderClip']);
+const aasaPaths = aasa.applinks?.details?.[0]?.components?.map((c) => c['/']);
+assert.deepEqual(aasaPaths, ['/invite', '/invite/', '/auth/callback', '/auth/callback/']);
+
+// Upstream { unavailable: true } from preview function must stay 503 unavailable (never { valid: false }).
+const originalFetch = globalThis.fetch;
+globalThis.fetch = async () => Response.json({ valid: false, unavailable: true }, { status: 200 });
+try {
+  const unavailableUpstream = await invitePreviewPost({
+    request: new Request('https://story.example.test/api/invite-preview', {
+      method: 'POST',
+      body: JSON.stringify({ token: 'a'.repeat(64) }),
+    }),
+    env: { READER_INVITATION_PREVIEW_URL: 'https://preview.example.test' },
+  });
+  assert.equal(unavailableUpstream.status, 503);
+  assert.deepEqual(await unavailableUpstream.json(), { valid: false, unavailable: true });
+} finally {
+  globalThis.fetch = originalFetch;
+}
 
 // Reproducible guard check: raw '/auth/callback' comparisons (as in 508e74a^ _layout.tsx)
 // must fail ESLint outside src/auth/auth-redirect.ts, while auth-redirect.ts stays exempt.

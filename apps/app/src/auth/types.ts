@@ -10,6 +10,8 @@ export interface Identity {
   /** Cloud roles come from active Bookshelf membership, never user metadata. */
   bookshelfRoles?: Record<string, Role>;
   displayName: string;
+  /** Signed-in user's own email address (cloud sessions only; never another person's). */
+  email?: string;
   /** False when a new cloud account still needs the basic profile step. */
   profileComplete?: boolean;
   avatarKey?: 'flower' | 'leaf' | 'bird' | 'book';

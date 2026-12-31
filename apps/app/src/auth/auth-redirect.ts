@@ -1,10 +1,17 @@
 export const AUTH_CALLBACK_PATH = '/auth/callback';
+export const INVITE_PATH = '/invite';
 export const APP_AUTH_SCHEME = 'com.alipeace.familystory:';
 
 /** Normalize trailing slashes before checking whether a pathname targets the auth callback route. */
 export function isAuthCallbackPath(pathname: string | null | undefined): boolean {
   if (!pathname) return false;
   return pathname.replace(/\/+$/, '') === AUTH_CALLBACK_PATH;
+}
+
+/** Normalize trailing slashes before checking whether a pathname targets the dedicated invite route. */
+export function isInvitePath(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  return pathname.replace(/\/+$/, '') === INVITE_PATH;
 }
 
 /** Accept only a bare hostname for app-link configuration. */

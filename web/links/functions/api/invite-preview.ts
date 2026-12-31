@@ -38,7 +38,8 @@ export async function onRequestPost({ request, env }: { request: Request; env: P
     }
     if (!response.ok) return unavailable();
     const payload = await response.json();
-    return new Response(JSON.stringify({ valid: payload?.valid === true }), { status: 200, headers });
+    if (payload?.unavailable === true || typeof payload?.valid !== 'boolean') return unavailable();
+    return new Response(JSON.stringify({ valid: payload.valid }), { status: 200, headers });
   } catch {
     return unavailable();
   }

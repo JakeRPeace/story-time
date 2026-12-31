@@ -1662,6 +1662,47 @@ Deno.test('Reader invitation allows story.peaces.lol redirect when allowed origi
   assertEquals(badRedirect.rpcCalls, []);
 });
 
+Deno.test('Reader invitation supports strict /invite route for App Clip rollout and rejects malformed paths', async () => {
+  const linkResult = await runHandler({ action: 'create_link', bookshelfId },
+    { action: 'create_link' }, {
+      authorization: 'Bearer synthetic-user-jwt',
+      allowedOrigin: 'https://family-story-app.pages.dev',
+      redirectUrl: 'https://story.peaces.lol/invite',
+      recipientAllowlist: null,
+      resendConfigured: false,
+    });
+  assertEquals(linkResult.status, 200);
+  const inviteUrl = String(parsedBody(linkResult).inviteUrl);
+  assert(/^https:\/\/story\.peaces\.lol\/invite#token=[0-9a-f]{64}$/.test(inviteUrl));
+
+  const sendResult = await runHandler({ action: 'send', email: inviteeEmail, bookshelfIds: [bookshelfId] },
+    { action: 'send' }, {
+      authorization: 'Bearer synthetic-user-jwt',
+      allowedOrigin: 'https://family-story-app.pages.dev',
+      redirectUrl: 'https://story.peaces.lol/invite',
+    });
+  assertEquals(sendResult.status, 200);
+  assertEquals(sendResult.resendCalls.length, 1);
+
+  for (const invalidRedirect of [
+    'https://story.peaces.lol/invite/',
+    'https://story.peaces.lol/invite/extra',
+    'http://story.peaces.lol/invite',
+    'https://evil.example/invite',
+  ]) {
+    const rejected = await runHandler({ action: 'create_link', bookshelfId },
+      { action: 'create_link' }, {
+        authorization: 'Bearer synthetic-user-jwt',
+        allowedOrigin: 'https://family-story-app.pages.dev',
+        redirectUrl: invalidRedirect,
+        recipientAllowlist: null,
+        resendConfigured: false,
+      });
+    assertEquals(rejected.status, 502);
+    assertEquals(rejected.rpcCalls, []);
+  }
+});
+
 Deno.test('Share link creation works without an email recipient allowlist or Resend credentials', async () => {
   const unset = await runHandler({ action: 'create_link', bookshelfId },
     { action: 'create_link' }, {

@@ -113,6 +113,12 @@ try {
   loadCapture(historyBrowser);
   assert.equal(await pending.loadPendingInvitation(historyBrowser.localStorage), token, 'retains the invitation across back and forward app starts');
 
+  const inviteRouteBrowser = makeBrowser(`/invite#token=${token}`);
+  const inviteRouteCapture = loadCapture(inviteRouteBrowser);
+  assert.deepEqual(inviteRouteCapture.getWebInvitationCaptureSnapshot(), { token, sequence: 1 }, 'captures fragment tokens on /invite');
+  assert.equal(new URL(inviteRouteBrowser.location.href).pathname, '/invite');
+  assert.equal(new URL(inviteRouteBrowser.location.href).hash, '', 'strips fragment from /invite immediately');
+
   const noWindowCapture = loadCapture(undefined);
   assert.deepEqual(noWindowCapture.getWebInvitationCaptureSnapshot(), { sequence: 0 });
 

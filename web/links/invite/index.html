@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f3eadb">
+    <meta name="robots" content="noindex">
+    <title>You’re invited to Storytime</title>
+    <style>
+      :root { color-scheme: light; font-family: Georgia, "Times New Roman", serif; color: #383b43; background: #f3eadb; }
+      body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 24px; box-sizing: border-box; }
+      main { width: min(100%, 460px); padding: 36px 28px; box-sizing: border-box; text-align: center; background: #fffdf7; border: 1px solid #e2d3bf; border-radius: 20px; }
+      h1 { margin: 0; color: #1d2c3c; font-size: 30px; font-weight: 600; line-height: 1.2; }
+      p { margin: 14px 0 0; font-size: 17px; line-height: 1.55; }
+      .recovery { font-size: 15px; color: #5c606b; }
+      [hidden] { display: none; }
+      .actions { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; }
+      a, button { display: inline-flex; justify-content: center; align-items: center; padding: 12px 20px; border-radius: 999px; background: #1d2c3c; color: #fffdf7; text-decoration: none; border: 0; font: inherit; min-height: 48px; cursor: pointer; box-sizing: border-box; width: 100%; }
+      button.secondary { background: transparent; color: #1d2c3c; border: 1px solid #c9b9a3; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1 id="invite-heading">You’ve been invited to read a story!</h1>
+      <p id="invite-copy">Storytime lets you record yourself reading stories for someone you love, so they can watch them whenever they like.</p>
+      <div class="actions">
+        <a id="store-link" hidden>Get Storytime</a>
+        <button id="open-app" class="secondary" hidden type="button">Already installed? Open Storytime</button>
+      </div>
+      <p id="recovery-hint" class="recovery" hidden>After installing Storytime, open your original invitation message again if your invitation does not appear automatically.</p>
+    </main>
+    <script>
+      const heading = document.getElementById('invite-heading');
+      const copy = document.getElementById('invite-copy');
+      const storeLink = document.getElementById('store-link');
+      const openApp = document.getElementById('open-app');
+      const recoveryHint = document.getElementById('recovery-hint');
+      const rawHash = window.location.hash.replace(/^#/, '');
+      const params = new URLSearchParams(rawHash);
+      const keys = Array.from(params.keys());
+      const hasRawToken = /^token=[0-9a-f]{64}$/.test(rawHash);
+      const token = hasRawToken && keys.length === 1 && keys[0] === 'token' ? params.get('token') : '';
+      history.replaceState(null, '', location.pathname);
+      function openInstalledApp() {
+        if (!/^[0-9a-f]{64}$/.test(token)) return;
+        window.location.href = 'com.alipeace.familystory:///invite#token=' + token;
+      }
+      openApp.addEventListener('click', openInstalledApp);
+      let storeAvailable = false;
+      if (storeLink) fetch('/api/app-store').then((response) => response.json()).then((body) => {
+        if (!body || typeof body.url !== 'string') return;
+        let parsed;
+        try { parsed = new URL(body.url); } catch { return; }
+        if (parsed.protocol !== 'https:' || parsed.hostname !== 'apps.apple.com') return;
+        if (!/\/id\d{6,}/.test(parsed.pathname)) return;
+        storeLink.href = parsed.origin + parsed.pathname;
+        storeAvailable = true;
+        if (!openApp.hidden) storeLink.hidden = false;
+      }).catch(() => {});
+      if (!token) {
+        heading.textContent = 'Storytime';
+        copy.textContent = 'Open the full link from your message or email. If it has expired, ask the parent for a new link.';
+      } else {
+        openApp.hidden = false;
+        recoveryHint.hidden = false;
+        if (storeAvailable && storeLink) storeLink.hidden = false;
+        fetch('/api/invite-preview', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ token }),
+        }).then(async (response) => {
+          if (!response.ok) return { unavailable: true };
+          return response.json();
+        }).then((body) => {
+          if (!body || body.unavailable === true) return;
+          if (body.valid === false) {
+            openApp.hidden = true;
+            recoveryHint.hidden = true;
+            if (storeLink) storeLink.hidden = true;
+            heading.textContent = 'Invitation unavailable';
+            copy.textContent = 'This invitation is no longer available. Ask the parent for a new link.';
+          }
+        }).catch(() => {
+          // Temporary verification failures never claim the invitation expired.
+        });
+      }
+    </script>
+  </body>
+</html>

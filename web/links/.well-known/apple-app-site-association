@@ -7,15 +7,28 @@
         ],
         "components": [
           {
+            "/": "/invite",
+            "comment": "Matches Reader invitation Universal Links"
+          },
+          {
+            "/": "/invite/",
+            "comment": "Matches trailing-slash Reader invitation Universal Links"
+          },
+          {
             "/": "/auth/callback",
-            "comment": "Matches magic-link sign-in and Reader invitation callback URLs"
+            "comment": "Matches magic-link sign-in and legacy Reader invitation callback URLs"
           },
           {
             "/": "/auth/callback/",
-            "comment": "Matches trailing-slash magic-link sign-in and Reader invitation callback URLs"
+            "comment": "Matches trailing-slash magic-link sign-in and legacy Reader invitation callback URLs"
           }
         ]
       }
+    ]
+  },
+  "appclips": {
+    "apps": [
+      "T2TFJL5T26.com.alipeace.familystory.ReaderClip"
     ]
   }
 }

@@ -18,7 +18,10 @@ assert.equal(parsed.searchParams.get('token'), null);
 assert.equal(parsed.hash, `#token=${token}`);
 assert.equal(links.readInviteToken(parsed.hash), token);
 assert.equal(links.readInviteToken('#token=short'), undefined);
+const appClipLink = links.buildInviteLink('https://story.peaces.lol/invite?ignored=1', token, 'https://story.peaces.lol');
+assert.equal(appClipLink, `https://story.peaces.lol/invite#token=${token}`);
 assert.throws(() => links.buildInviteLink('https://evil.example/auth/callback', token, 'https://story.peaces.lol'));
+assert.throws(() => links.buildInviteLink('https://story.peaces.lol/invite/extra', token, 'https://story.peaces.lol'));
 
 const exif = Buffer.from('Exif\0\0GPS', 'ascii');
 const app1Size = exif.length + 2;

@@ -3,7 +3,7 @@ const { join } = require('node:path');
 const { IOSConfig, withXcodeProject } = require('expo/config-plugins');
 
 const name = 'ReaderClip';
-const sources = ['ReaderClipApp.swift', 'ReaderClipInvocation.swift'];
+const sources = ['ReaderClipApp.swift', 'ReaderClipInvocation.swift', 'ReaderClipKeychainPayload.swift'];
 const productType = 'com.apple.product-type.application.on-demand-install-capable';
 const { getBuildConfigurationsForListId, unquote } = IOSConfig.XcodeUtils;
 

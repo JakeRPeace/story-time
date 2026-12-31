@@ -1,20 +1,28 @@
 # Reader invitations through an iOS App Clip
 
-**Phase 1 · Local probe implemented · Device verification pending** — [Interactive proposal](../../design/invite-journey/index.html) · [Product requirements](../design/product-requirements.md#104-invitations)
+**Phases 1–6 implemented · Verified on Linux · Apple / macOS / deployment steps pending** — [Interactive proposal](../../design/invite-journey/index.html) · [Product requirements](../design/product-requirements.md#104-invitations)
 
 The Reader should open Storytime for the first time on the same iPhone and see the correct pending invitation before ordinary onboarding. They should never need to return to Messages on the successful path. Acceptance happens in the full app. The Clip can check and save an invitation without granting access.
 
-The website simulates the proposed journey. The development probe accepts only a fixed synthetic marker. It cannot accept an invitation or access family data. No production association, link issuance, authentication behavior or distribution has changed.
+All six phases are implemented in code:
+- **Phase 1 & 3 (Native App Clip & Expo plugin):** `apps/app/plugins/with-reader-clip.cjs` and `apps/app/native/ReaderClip/` build the production SwiftUI `ReaderClip` target (`ReaderClipApp.swift`, `ReaderClipInvocation.swift`, `ReaderClipKeychainPayload.swift`), validating exact HTTPS `/invite#token=<64 hex>` URLs, checking `POST /api/invite-preview`, saving a device-only Keychain payload with read-back confirmation, and presenting StoreKit `SKOverlay`. Enable the Clip target during native builds with `EXPO_PUBLIC_READER_CLIP=on` once Apple Developer provisioning is configured.
+- **Phase 2 (Link routing):** `web/links/.well-known/apple-app-site-association` registers `appclips` (`T2TFJL5T26.com.alipeace.familystory.ReaderClip`) and `applinks` for `/invite` and `/auth/callback`; `web/links/functions/invite.ts` and `web/links/invite/index.html` provide the app-only installation and recovery landing page; `apps/app/src/app/invite.tsx` handles installed-app Universal Links and custom-scheme `/invite#token=…` links without placing tokens in route params.
+- **Phase 4 (Full-app launch & Keychain handoff):** `apps/app/modules/reader-clip-handoff/` (`ReaderClipHandoffModule.swift`, `HandoffKeychainLogic.swift`) and `apps/app/src/auth/reader-clip-handoff.ts` serialize import after startup pending-invitation cleanup in `apps/app/src/app/_layout.tsx`, persisting to SecureStore first, compare-and-deleting the matching Keychain item second, and navigating internally to `/auth/callback`.
+- **Phase 5 (Authenticate & accept):** `apps/app/src/auth/pending-invitation.ts` and `apps/app/src/app/auth/callback.tsx` display the signed-in account with a **Use a different account** switch on confirmation, and support an explicit opt-in bound acceptance intent (`matchesBoundAcceptanceIntent`) cancelled on account change, replacement, expiry, or sign-out.
+- **Phase 6 (Safe rollout & rollback):** `supabase/functions/reader-invitations/handler.ts` (`createInvitationLink`) accepts both `/auth/callback` and `/invite` via `READER_INVITATION_REDIRECT_URL`, allowing zero-downtime switchover to `/invite` after device testing and instant rollback to `/auth/callback` while both receivers stay active.
 
-## Run the phase 1 checks
+## Run the automated checks
 
 From `apps/app` with dependencies and a Swift toolchain installed, run the following command.
 
 ```sh
 bash scripts/verify-reader-clip.sh
+node scripts/test-reader-clip-handoff.mjs
+node scripts/test-auth-redirect.mjs
+node scripts/test-pending-invitation.mjs
 ```
 
-The script applies the plugin twice to the Expo SDK’s bundled iOS project, reads the generated project back, checks target membership, embedding, entitlements, scheme and opt-in guards, parses Swift, and exercises the actual URL validator and receipt logic with synthetic storage. It does not sign an app or exercise Apple Keychain. The receipt test covers a failed write, missing read-back, interruption before acknowledgement, relaunch and corrupt data.
+The script applies the plugin twice to the Expo SDK’s bundled iOS project, reads the generated project back, checks target membership, embedding, entitlements, scheme and opt-in guards, parses Swift in both Debug and Release modes, and exercises URL validation, preview parsing, Keychain payload encoding/TTL, compare-and-delete acknowledgement, and interruption recovery with synthetic storage. It does not sign an app or exercise Apple Keychain on physical hardware.
 
 ### Signed development check
 

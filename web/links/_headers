@@ -13,6 +13,13 @@
   Cache-Control: public, max-age=3600
   X-Robots-Tag: noindex
 
+/invite*
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Content-Security-Policy: default-src 'none'; style-src 'sha256-nzLCwrqlXTtGBwnfOxZASppOZ+qtAt3uy9G8b8cLVJw='; script-src 'sha256-4iTv4aey13VfdIDxu2YXurSkK8q2L7GRq93qwfn9ZSI='; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'
+
 /auth/callback*
   Referrer-Policy: no-referrer
   Cache-Control: no-store

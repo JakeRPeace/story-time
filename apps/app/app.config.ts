@@ -31,6 +31,7 @@ function getConfiguredAuthLinkHost(): string | undefined {
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   assertProductionBuildAllowed();
+  const clipEnabled = process.env.EXPO_PUBLIC_READER_CLIP === 'on';
   const probe = process.env.EXPO_PUBLIC_READER_CLIP_PROBE === 'on';
   if (probe && ((process.env.EAS_BUILD_PROFILE && process.env.EAS_BUILD_PROFILE !== 'development') ||
     process.env.EAS_BUILD_DISTRIBUTION === 'store' || process.env.NODE_ENV === 'production')) {
@@ -53,6 +54,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       action: 'VIEW',
       autoVerify: true,
       data: [
+        { scheme: 'https', host: authLinkHost, path: '/invite' },
+        { scheme: 'https', host: authLinkHost, path: '/invite/' },
         { scheme: 'https', host: authLinkHost, path: '/auth/callback' },
         { scheme: 'https', host: authLinkHost, path: '/auth/callback/' },
       ],
@@ -71,7 +74,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     android,
     plugins: [
       ...(config.plugins ?? []), 'expo-asset',
-      ...(probe ? ['./plugins/with-reader-clip.cjs'] : []),
+      ...(clipEnabled || probe ? ['./plugins/with-reader-clip.cjs'] : []),
     ],
     // Hosted UUID routes are resolved after sign-in, never during static export.
     // TestFlight stays a dev preview; the production hosted gate is a separate flag.

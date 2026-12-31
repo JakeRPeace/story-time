@@ -22,11 +22,14 @@ function probeEnabled(flags) {
 }
 
 async function verify() {
-  const enabled = { EXPO_PUBLIC_READER_CLIP_PROBE: 'on' };
+  const enabledProbe = { EXPO_PUBLIC_READER_CLIP_PROBE: 'on' };
+  const enabledClip = { EXPO_PUBLIC_READER_CLIP: 'on' };
   assert.equal(probeEnabled({}), false);
-  assert.equal(probeEnabled(enabled), true);
+  assert.equal(probeEnabled(enabledProbe), true);
+  assert.equal(probeEnabled(enabledClip), true);
+  assert.equal(probeEnabled({ ...enabledClip, EAS_BUILD_PROFILE: 'testflight' }), true);
   for (const flags of [{ NODE_ENV: 'production' }, { EAS_BUILD_PROFILE: 'testflight' }]) {
-    assert.throws(() => probeEnabled({ ...enabled, ...flags }), /ReaderClip probe requires/);
+    assert.throws(() => probeEnabled({ ...enabledProbe, ...flags }), /ReaderClip probe requires/);
   }
   const root = mkdtempSync(join(tmpdir(), 'reader-clip-'));
   try {
@@ -69,7 +72,7 @@ async function verify() {
       const sources = clip.buildPhases.map(p => o.PBXSourcesBuildPhase[p.value]).filter(Boolean);
       assert.equal(sources.length, 1);
       assert.deepEqual(sources[0].files.map(f => unquote(o.PBXFileReference[o.PBXBuildFile[f.value].fileRef].path)),
-        ['ReaderClip/ReaderClipApp.swift', 'ReaderClip/ReaderClipInvocation.swift']);
+        ['ReaderClip/ReaderClipApp.swift', 'ReaderClip/ReaderClipInvocation.swift', 'ReaderClip/ReaderClipKeychainPayload.swift']);
       const group = Object.values(o.PBXGroup).find(entry => entry.name === 'ReaderClip');
       assert.equal(group.path, undefined);
       assert.deepEqual(group.children.map(file => file.value),
@@ -81,7 +84,7 @@ async function verify() {
         assert.equal(settings.CODE_SIGN_ENTITLEMENTS, 'ReaderClip/ReaderClip.entitlements');
         assert.equal(settings.INFOPLIST_FILE, 'ReaderClip/Info.plist');
       }
-      for (const file of ['ReaderClipApp.swift', 'ReaderClipInvocation.swift', 'Info.plist', 'ReaderClip.entitlements']) {
+      for (const file of ['ReaderClipApp.swift', 'ReaderClipInvocation.swift', 'ReaderClipKeychainPayload.swift', 'Info.plist', 'ReaderClip.entitlements']) {
         assert.deepEqual(readFileSync(join(ios, 'ReaderClip', file)), readFileSync(join(projectRoot, 'native/ReaderClip', file)));
       }
     }

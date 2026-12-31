@@ -2,10 +2,11 @@ import { Lora_500Medium } from '@expo-google-fonts/lora/500Medium';
 import { Lora_500Medium_Italic } from '@expo-google-fonts/lora/500Medium_Italic';
 import { Lora_600SemiBold } from '@expo-google-fonts/lora/600SemiBold';
 import { useFonts } from 'expo-font';
+import * as Linking from 'expo-linking';
 import { DefaultTheme, type ErrorBoundaryProps, router, Stack, ThemeProvider, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { VisibleFailures } from '@/components/ui/visible-failures';
 import { ReaderClipProbe } from '@/components/ui/reader-clip-probe';
@@ -17,7 +18,8 @@ import { OtaUpdateIndicator } from '@/components/updates/ota-update-indicator';
 import { cleanupPendingInvitationAtAppStart } from '@/auth/pending-invitation';
 import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import { useAuth, AuthProvider } from '@/auth/auth-provider';
-import { isAuthCallbackPath } from '@/auth/auth-redirect';
+import { isAuthCallbackPath, isInvitePath } from '@/auth/auth-redirect';
+import { hasExplicitAuthOrInviteUrl, importAppClipInvitation } from '@/auth/reader-clip-handoff';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import { APP_NAME } from '@/constants/brand';
@@ -118,6 +120,9 @@ export default function RootLayout() {
   const pathname = usePathname();
   const isAuthCallbackRoute = isAuthCallbackPath(pathname) ||
     (Platform.OS === 'web' && typeof window !== 'undefined' && isAuthCallbackPath(window.location.pathname));
+  const isInviteRoute = (typeof isInvitePath === 'function' && isInvitePath(pathname)) ||
+    (Platform.OS === 'web' && typeof window !== 'undefined' && typeof isInvitePath === 'function' && isInvitePath(window.location.pathname));
+  const isAuthOrInviteRoute = isAuthCallbackRoute || isInviteRoute;
   const webInvitationCapture = useSyncExternalStore(
     subscribeToWebInvitationCapture,
     getWebInvitationCaptureSnapshot,
@@ -130,17 +135,52 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    const readersEnabled = isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS);
+    const storage = getPendingInvitationStorage();
+
+    const runClipImport = async () => {
+      if (!active || Platform.OS !== 'ios') return;
+      let initialUrl: string | null = null;
+      try {
+        initialUrl = typeof Linking?.getInitialURL === 'function' ? await Linking.getInitialURL() : null;
+      } catch {
+        initialUrl = null;
+      }
+      if (!active) return;
+      await importAppClipInvitation({
+        readersEnabled,
+        isAuthOrInviteRoute,
+        hasExplicitIncomingLink: hasExplicitAuthOrInviteUrl(initialUrl),
+        storage,
+        onImported: () => {
+          if (active) router.replace('/auth/callback');
+        },
+      });
+    };
+
     try {
       void cleanupPendingInvitationAtAppStart(
-        getPendingInvitationStorage(),
-        isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS),
+        storage,
+        readersEnabled,
         Date.now(),
-        isAuthCallbackRoute,
-      ).catch((error) => reportClientFailure({ source: 'library.local', phase: 'startupInvitationStorage', error }));
+        isAuthOrInviteRoute,
+      ).then(() => runClipImport()).catch((error) => reportClientFailure({ source: 'library.local', phase: 'startupInvitationStorage', error }));
     } catch (error) {
       reportClientFailure({ source: 'library.local', phase: 'startupInvitationStorage', error });
     }
-  }, [isAuthCallbackRoute]);
+
+    const appStateSub = Platform.OS === 'ios' && typeof AppState?.addEventListener === 'function'
+      ? AppState.addEventListener('change', (nextState) => {
+        if (nextState === 'active') void runClipImport();
+      })
+      : undefined;
+
+    return () => {
+      active = false;
+      appStateSub?.remove();
+    };
+  }, [isAuthOrInviteRoute]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || webInvitationCapture.sequence === 0 || typeof window === 'undefined') return;
@@ -230,6 +270,7 @@ export default function RootLayout() {
             name="bookshelf/[id]/readers"
             options={{ animationTypeForReplace: 'pop' }}
           />
+          <Stack.Screen name="invite" options={{ title: 'Invitation', headerShown: false }} />
           <Stack.Screen name="auth/callback" options={{ title: 'Sign in', headerShown: false }} />
           <Stack.Screen
             name="record"

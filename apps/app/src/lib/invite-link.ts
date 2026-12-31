@@ -1,4 +1,4 @@
-import { AUTH_CALLBACK_PATH, isAuthCallbackPath } from '@/auth/auth-redirect';
+import { AUTH_CALLBACK_PATH, INVITE_PATH, isAuthCallbackPath, isInvitePath } from '@/auth/auth-redirect';
 
 const TOKEN = /^[0-9a-f]{64}$/;
 
@@ -7,12 +7,18 @@ export function buildInviteLink(redirectUrl: string, token: string, allowedOrigi
   if (!TOKEN.test(token)) throw new Error('Invitation token is unavailable');
   const callback = new URL(redirectUrl);
   const origin = new URL(allowedOrigin).origin;
-  if (callback.protocol !== 'https:' || !isAuthCallbackPath(callback.pathname) || callback.origin !== origin) {
+  const isCallback = isAuthCallbackPath(callback.pathname);
+  const isInvite = isInvitePath(callback.pathname);
+  if (callback.protocol !== 'https:' || (!isCallback && !isInvite) || callback.origin !== origin) {
     throw new Error('Invitation redirect is not configured');
   }
-  callback.pathname = AUTH_CALLBACK_PATH;
-  callback.searchParams.delete('invitation');
-  callback.searchParams.delete('token');
+  callback.pathname = isInvite ? INVITE_PATH : AUTH_CALLBACK_PATH;
+  if (isInvite) {
+    callback.search = '';
+  } else {
+    callback.searchParams.delete('invitation');
+    callback.searchParams.delete('token');
+  }
   callback.hash = `token=${token}`;
   const link = callback.toString();
   const parsed = new URL(link);

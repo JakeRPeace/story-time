@@ -786,7 +786,8 @@ function createInvitationLink(env: ReaderInvitationEnv, invitationToken: string)
     const allowedOrigins = parseAllowedOrigins(env.READER_INVITATION_ALLOWED_ORIGIN);
     if (allowedOrigins.length === 0) throw new Error();
     const originAllowed = allowedOrigins.includes(callback.origin) || callback.origin === 'https://story.peaces.lol';
-    if (callback.pathname !== '/auth/callback' || callback.protocol !== 'https:' ||
+    const pathAllowed = callback.pathname === '/auth/callback' || callback.pathname === '/invite';
+    if (!pathAllowed || callback.protocol !== 'https:' ||
       callback.username || callback.password || callback.port || !originAllowed) throw new Error();
   } catch {
     throw new Error('Invitation redirect is not configured');

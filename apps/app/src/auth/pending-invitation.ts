@@ -1,6 +1,8 @@
 const PENDING_INVITATION_KEY = 'family-story.pending-invitation';
 const PENDING_INVITATION_TTL_MS = 60 * 60 * 1000;
 const CALLBACK_SENSITIVE_PARAMS = ['code', 'token_hash', 'type', 'invitation', 'token'];
+const STRICT_HEX_TOKEN_RE = /^[0-9a-f]{64}$/;
+const BASIC_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export type PendingInvitationStorage = {
   getItem(key: string): string | null | Promise<string | null>;
@@ -8,11 +10,38 @@ export type PendingInvitationStorage = {
   removeItem(key: string): void | Promise<void>;
 };
 
+export type PendingAcceptanceIntent = {
+  email: string;
+  requestedAt: number;
+};
+
+export type PendingInvitationEntry = {
+  token: string;
+  expiresAt: number;
+  acceptanceIntent?: PendingAcceptanceIntent;
+};
+
 function isValidInvitationToken(token: unknown): token is string {
   return typeof token === 'string' && /^[A-Za-z0-9_-]{20,200}$/.test(token);
 }
 
-function isValidPendingInvitationEntry(entry: unknown, now: number): entry is { token: string; expiresAt: number } {
+function normalizeIntentEmail(email: unknown): string | undefined {
+  if (typeof email !== 'string') return undefined;
+  const normalized = email.trim().toLowerCase();
+  return BASIC_EMAIL_RE.test(normalized) ? normalized : undefined;
+}
+
+function parseAcceptanceIntent(raw: unknown): PendingAcceptanceIntent | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const candidate = raw as { email?: unknown; requestedAt?: unknown };
+  const email = normalizeIntentEmail(candidate.email);
+  if (!email || typeof candidate.requestedAt !== 'number' || !Number.isFinite(candidate.requestedAt)) {
+    return undefined;
+  }
+  return { email, requestedAt: candidate.requestedAt };
+}
+
+function isValidPendingInvitationEntry(entry: unknown, now: number): entry is PendingInvitationEntry {
   return typeof entry === 'object' && entry !== null &&
     isValidInvitationToken((entry as { token?: unknown }).token) &&
     typeof (entry as { expiresAt?: unknown }).expiresAt === 'number' &&
@@ -28,6 +57,40 @@ export function parseInvitationFragment(hash: string | undefined): string | unde
 
   const token = new URLSearchParams(fragment).get('token');
   return isValidInvitationToken(token) ? token : undefined;
+}
+
+/** Strict parser for /invite#token=<64 lowercase hex>: rejects duplicates, extra params, and percent-encoding. */
+export function parseStrictInvitationFragment(hash: string | undefined): string | undefined {
+  if (hash === undefined) return undefined;
+  const fragment = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (!fragment.startsWith('token=') || fragment.includes('&') || fragment.includes('?') || fragment.includes('#')) {
+    return undefined;
+  }
+  const token = fragment.slice('token='.length);
+  return STRICT_HEX_TOKEN_RE.test(token) ? token : undefined;
+}
+
+/**
+ * Verify that an explicit acceptance intent is still bound to this exact invitation,
+ * this verified email address, and an unexpired pending entry.
+ * Never infers consent from a successful sign-in alone.
+ */
+export function matchesBoundAcceptanceIntent(options: {
+  entry: PendingInvitationEntry | undefined;
+  activeToken: string | undefined;
+  authenticatedEmail: string | null | undefined;
+  emailConfirmed: boolean;
+  now?: number;
+}): boolean {
+  const now = options.now ?? Date.now();
+  const { entry, activeToken, authenticatedEmail, emailConfirmed } = options;
+  if (!entry || !activeToken || !emailConfirmed) return false;
+  if (entry.token !== activeToken) return false;
+  if (!Number.isFinite(entry.expiresAt) || entry.expiresAt <= now) return false;
+  if (!entry.acceptanceIntent) return false;
+  const normalizedAuthEmail = normalizeIntentEmail(authenticatedEmail);
+  if (!normalizedAuthEmail) return false;
+  return entry.acceptanceIntent.email === normalizedAuthEmail;
 }
 
 /** Return the callback path with auth credentials and its fragment removed. */
@@ -115,6 +178,7 @@ export async function sendSignInLink(options: {
   token?: string;
   email: string;
   sending: boolean;
+  acceptAfterVerification?: boolean;
   getEpoch: () => number;
   getClient: () => Promise<InvitationSignInClient>;
   getStorage: () => PendingInvitationStorage;
@@ -129,7 +193,7 @@ export async function sendSignInLink(options: {
   const epoch = options.getEpoch();
   const normalizedEmail = options.email.trim().toLowerCase();
   if (!options.token || options.sending) return;
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+  if (!BASIC_EMAIL_RE.test(normalizedEmail)) {
     options.setError('Enter a valid email address.');
     return;
   }
@@ -138,7 +202,11 @@ export async function sendSignInLink(options: {
   try {
     const client = await options.getClient();
     const callback = options.resolveCallback();
-    await savePendingInvitation(options.token, options.getStorage(), (options.now ?? Date.now)(), epoch);
+    const now = (options.now ?? Date.now)();
+    const acceptanceIntent = options.acceptAfterVerification
+      ? { email: normalizedEmail, requestedAt: now }
+      : undefined;
+    await savePendingInvitation(options.token, options.getStorage(), now, epoch, acceptanceIntent);
     if (epoch !== options.getEpoch()) return;
     const { error } = await client.auth.signInWithOtp({
       email: normalizedEmail,
@@ -179,24 +247,29 @@ export async function savePendingInvitation(
   storage: PendingInvitationStorage,
   now = Date.now(),
   epoch = invitationEpoch,
+  acceptanceIntent?: PendingAcceptanceIntent,
 ): Promise<void> {
   if (!isValidInvitationToken(token)) throw new Error('Invalid invitation token');
   if (epoch !== invitationEpoch) return;
+  const validatedIntent = parseAcceptanceIntent(acceptanceIntent);
   const previousCleanups = [...inFlightSignOutCleanups];
   const previousStartupCleanup = pendingInvitationStartupCleanup;
   const write = Promise.resolve().then(async () => {
     await Promise.allSettled([...previousCleanups, previousStartupCleanup]);
     if (epoch !== invitationEpoch) return;
-    await storage.setItem(PENDING_INVITATION_KEY, JSON.stringify({ token, expiresAt: now + PENDING_INVITATION_TTL_MS }));
+    const payload: PendingInvitationEntry = validatedIntent
+      ? { token, expiresAt: now + PENDING_INVITATION_TTL_MS, acceptanceIntent: validatedIntent }
+      : { token, expiresAt: now + PENDING_INVITATION_TTL_MS };
+    await storage.setItem(PENDING_INVITATION_KEY, JSON.stringify(payload));
   });
   inFlightSaves.add(write);
   try { await write; } finally { inFlightSaves.delete(write); }
 }
 
-export async function loadPendingInvitation(
+export async function loadPendingInvitationEntry(
   storage: PendingInvitationStorage,
   now = Date.now(),
-): Promise<string | undefined> {
+): Promise<PendingInvitationEntry | undefined> {
   const stored = await storage.getItem(PENDING_INVITATION_KEY);
   if (stored === null) return undefined;
 
@@ -213,7 +286,17 @@ export async function loadPendingInvitation(
     return undefined;
   }
 
-  return (entry as { token: string }).token;
+  const intent = parseAcceptanceIntent((entry as { acceptanceIntent?: unknown }).acceptanceIntent);
+  return intent
+    ? { token: entry.token, expiresAt: entry.expiresAt, acceptanceIntent: intent }
+    : { token: entry.token, expiresAt: entry.expiresAt };
+}
+
+export async function loadPendingInvitation(
+  storage: PendingInvitationStorage,
+  now = Date.now(),
+): Promise<string | undefined> {
+  return (await loadPendingInvitationEntry(storage, now))?.token;
 }
 
 export async function clearPendingInvitation(storage: PendingInvitationStorage): Promise<void> {

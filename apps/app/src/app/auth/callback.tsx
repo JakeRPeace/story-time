@@ -27,7 +27,21 @@ import {
   scheduleBrowserCallbackUrlCleanup,
   type AuthCallbackStatus,
 } from '@/auth/auth-callback-helpers';
-import { clearPendingInvitation, clearPendingInvitationOnSignOut, declineFailureMapsToExpiredInvitation, getPendingInvitationEpoch, loadPendingInvitation, parseInvitationFragment, savePendingInvitation, sendSignInLink as sendInvitationSignInLink, subscribePendingInvitationEpoch, switchAccount as switchInvitationAccount } from '@/auth/pending-invitation';
+import {
+  clearPendingInvitation,
+  clearPendingInvitationOnSignOut,
+  declineFailureMapsToExpiredInvitation,
+  getPendingInvitationEpoch,
+  loadPendingInvitation,
+  loadPendingInvitationEntry,
+  matchesBoundAcceptanceIntent,
+  parseInvitationFragment,
+  savePendingInvitation,
+  sendSignInLink as sendInvitationSignInLink,
+  subscribePendingInvitationEpoch,
+  switchAccount as switchInvitationAccount,
+} from '@/auth/pending-invitation';
+import { acknowledgeAppClipInvitation } from '@/auth/reader-clip-handoff';
 import { clearCapturedWebInvitationToken, getWebInvitationCaptureSnapshot, subscribeToWebInvitationCapture } from '@/auth/web-invitation-capture';
 import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import { invitationFlowMode, isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
@@ -84,25 +98,33 @@ export default function AuthCallbackScreen() {
       ? 'readers-unavailable'
       : hasAuthParam ? 'loading' : priorNonInvitationStatus ?? 'loading');
   const [email, setEmail] = useState('');
+  const [signedInEmail, setSignedInEmail] = useState<string>();
+  const [acceptAfterVerification, setAcceptAfterVerification] = useState(false);
   const [signInError, setSignInError] = useState('');
   const [sendingSignInLink, setSendingSignInLink] = useState(false);
   const [declineConfirmation, setDeclineConfirmation] = useState(false);
   const [acceptedBookshelfId, setAcceptedBookshelfId] = useState<string>();
   const [acceptedChildName, setAcceptedChildName] = useState<string>();
   const [invitationDeliveryMode, setInvitationDeliveryMode] = useState<'link' | 'email' | undefined>();
+  const boundAutoAcceptTokenRef = useRef<string | undefined>(undefined);
   const readyNavigationRef = useRef(false);
   const status = exchangeStatus;
   const previousWebCaptureSequenceRef = useRef(webInvitationCapture.sequence);
   const latestWebCaptureSequenceRef = useRef(webInvitationCapture.sequence);
   const previousNativeTokenRef = useRef(Platform.OS !== 'web' ? incomingInvitationToken : undefined);
   const needsProfile = provider === 'supabase' && !!session && session.identity.profileComplete === false;
+  const activeAccountEmail = session?.identity.email ?? signedInEmail;
 
   function clearActiveInvitationMemory() {
+    const previousToken = invitationTokenRef.current;
+    boundAutoAcceptTokenRef.current = undefined;
     invitationTokenRef.current = undefined;
     setInvitationToken(undefined);
     setInvitationDeliveryMode(undefined);
+    setAcceptAfterVerification(false);
     setDeclineConfirmation(false);
     clearCapturedWebInvitationToken(latestWebCaptureSequenceRef.current);
+    void acknowledgeAppClipInvitation(previousToken);
   }
 
   useEffect(() => {
@@ -113,11 +135,14 @@ export default function AuthCallbackScreen() {
 
   useEffect(() => subscribePendingInvitationEpoch(() => {
     if (switchingAccountRef.current) return;
+    boundAutoAcceptTokenRef.current = undefined;
     invitationTokenRef.current = undefined;
     previousNativeTokenRef.current = undefined;
     clearCapturedWebInvitationToken(latestWebCaptureSequenceRef.current);
     setInvitationToken(undefined);
     setInvitationDeliveryMode(undefined);
+    setSignedInEmail(undefined);
+    setAcceptAfterVerification(false);
     setAcceptedBookshelfId(undefined);
     setAcceptedChildName(undefined);
     setDeclineConfirmation(false);
@@ -136,11 +161,13 @@ export default function AuthCallbackScreen() {
     if (Platform.OS !== 'web' || webInvitationCapture.sequence === previousWebCaptureSequenceRef.current) return;
     previousWebCaptureSequenceRef.current = webInvitationCapture.sequence;
     invitationEpochRef.current = getPendingInvitationEpoch();
+    boundAutoAcceptTokenRef.current = undefined;
     tokenCaptureDoneRef.current = false;
     pendingInvitationSavedRef.current = false;
     authCallbackHandledRef.current = false;
     authCallbackRemountState.nonInvitationStatusAfterCodeClear = undefined;
     clearBookshelfRedirectTimer();
+    setAcceptAfterVerification(false);
     setSignInError('');
     setDeclineConfirmation(false);
   }, [webInvitationCapture.sequence]);
@@ -149,11 +176,13 @@ export default function AuthCallbackScreen() {
     if (Platform.OS === 'web' || !incomingInvitationToken || incomingInvitationToken === previousNativeTokenRef.current) return;
     previousNativeTokenRef.current = incomingInvitationToken;
     invitationEpochRef.current = getPendingInvitationEpoch();
+    boundAutoAcceptTokenRef.current = undefined;
     tokenCaptureDoneRef.current = false;
     pendingInvitationSavedRef.current = false;
     authCallbackHandledRef.current = false;
     authCallbackRemountState.nonInvitationStatusAfterCodeClear = undefined;
     clearBookshelfRedirectTimer();
+    setAcceptAfterVerification(false);
     setSignInError('');
     setDeclineConfirmation(false);
   }, [incomingInvitationToken]);
@@ -231,6 +260,7 @@ export default function AuthCallbackScreen() {
           if (previewBody.valid === false && previewBody.unavailable !== true) {
             clearActiveInvitationMemory();
             await clearStoredPendingInvitation();
+            await acknowledgeAppClipInvitation(activeInvitationToken);
             if (active && epoch === getPendingInvitationEpoch()) {
               setExchangeStatus('expired-invitation');
               clearCodeFromUrl();
@@ -244,12 +274,14 @@ export default function AuthCallbackScreen() {
         if (error) throw new Error();
         if (!data.session) {
           if (active) {
+            setSignedInEmail(undefined);
             setExchangeStatus('invite-signin');
             clearCodeFromUrl();
           }
           return;
         }
         if (active) {
+          setSignedInEmail(data.session.user?.email ?? undefined);
           setExchangeStatus('invitation-confirm');
           clearCodeFromUrl();
         }
@@ -319,6 +351,29 @@ export default function AuthCallbackScreen() {
         if (!active || epoch !== getPendingInvitationEpoch()) return;
 
         if (activeInvitationToken) {
+          let verifiedUser = authResult.data?.session?.user ?? authResult.data?.user;
+          if (!verifiedUser) {
+            const { data: sessionData } = await client.auth.getSession();
+            verifiedUser = sessionData.session?.user ?? null;
+          }
+          if (!active || epoch !== getPendingInvitationEpoch()) return;
+          setSignedInEmail(verifiedUser?.email ?? undefined);
+          const storedEntry = await loadPendingInvitationEntry(getPendingInvitationStorage()).catch(() => undefined);
+          if (!active || epoch !== getPendingInvitationEpoch()) return;
+          if (matchesBoundAcceptanceIntent({
+            entry: storedEntry,
+            activeToken: activeInvitationToken,
+            authenticatedEmail: verifiedUser?.email,
+            emailConfirmed: Boolean(verifiedUser?.email_confirmed_at),
+          })) {
+            boundAutoAcceptTokenRef.current = activeInvitationToken;
+          } else {
+            boundAutoAcceptTokenRef.current = undefined;
+            if (storedEntry?.acceptanceIntent) {
+              // Cancel any mismatched or unverified acceptance intent without dropping the pending token.
+              await savePendingInvitation(activeInvitationToken, getPendingInvitationStorage(), Date.now(), epoch).catch(() => {});
+            }
+          }
           setExchangeStatus('invitation-confirm');
           clearCodeFromUrl();
           return;
@@ -352,6 +407,7 @@ export default function AuthCallbackScreen() {
       token: invitationToken,
       email,
       sending: sendingSignInLink,
+      acceptAfterVerification,
       getEpoch: getPendingInvitationEpoch,
       getClient: getSupabaseClient,
       getStorage: getPendingInvitationStorage,
@@ -371,6 +427,7 @@ export default function AuthCallbackScreen() {
   async function switchAccount() {
     if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(invitationToken)) !== 'enabled') return;
     switchingAccountRef.current = true;
+    boundAutoAcceptTokenRef.current = undefined;
     try {
       await switchInvitationAccount(
         () => clearPendingInvitationOnSignOut(getPendingInvitationStorage()),
@@ -381,6 +438,8 @@ export default function AuthCallbackScreen() {
         },
       );
       invitationEpochRef.current = getPendingInvitationEpoch();
+      setSignedInEmail(undefined);
+      setAcceptAfterVerification(false);
       setExchangeStatus('invite-signin');
     } catch {
       invitationEpochRef.current = getPendingInvitationEpoch();
@@ -406,7 +465,9 @@ export default function AuthCallbackScreen() {
         await clearPendingInvitationForResult(details.code);
         if (epoch !== getPendingInvitationEpoch()) return;
         if (details.code === 'INVITATION_UNAVAILABLE') {
+          const unavailableToken = invitationToken;
           clearActiveInvitationMemory();
+          void acknowledgeAppClipInvitation(unavailableToken);
           setExchangeStatus('expired-invitation');
           clearCodeFromUrl();
           return;
@@ -418,8 +479,10 @@ export default function AuthCallbackScreen() {
         }
         throw error;
       }
+      const acceptedToken = invitationToken;
       await clearPendingInvitationForResult('accepted');
       clearActiveInvitationMemory();
+      void acknowledgeAppClipInvitation(acceptedToken);
       if (epoch !== getPendingInvitationEpoch()) return;
       setAcceptedBookshelfId(typeof data?.bookshelfId === 'string' && data.bookshelfId.trim() ? data.bookshelfId : undefined);
       const childName = typeof data?.childName === 'string' ? data.childName.trim() : '';
@@ -464,8 +527,10 @@ export default function AuthCallbackScreen() {
       });
       if (epoch !== getPendingInvitationEpoch()) return;
       if (error) throw error;
+      const declinedToken = invitationToken;
       await clearPendingInvitationForResult('declined');
       clearActiveInvitationMemory();
+      void acknowledgeAppClipInvitation(declinedToken);
       if (epoch !== getPendingInvitationEpoch()) return;
       setExchangeStatus('declined-invitation');
       clearCodeFromUrl();
@@ -483,7 +548,9 @@ export default function AuthCallbackScreen() {
       await clearPendingInvitationForResult(unavailable ? 'INVITATION_UNAVAILABLE' : details.code);
       if (epoch !== getPendingInvitationEpoch()) return;
       if (unavailable) {
+        const unavailableToken = invitationToken;
         clearActiveInvitationMemory();
+        void acknowledgeAppClipInvitation(unavailableToken);
         setExchangeStatus('expired-invitation');
         setSignInError('');
         return;
@@ -493,6 +560,15 @@ export default function AuthCallbackScreen() {
       setSendingSignInLink(false);
     }
   }
+
+  // Complete a previously bound explicit acceptance intent once verified sign-in finishes.
+  useEffect(() => {
+    if (status !== 'invitation-confirm' || !invitationToken || sendingSignInLink) return;
+    if (boundAutoAcceptTokenRef.current !== invitationToken) return;
+    boundAutoAcceptTokenRef.current = undefined;
+    void acceptInvitation();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invitationToken, sendingSignInLink, status]);
 
   if (status === 'readers-unavailable') {
     return (
@@ -574,6 +650,11 @@ export default function AuthCallbackScreen() {
         ) : null}
         {status === 'invitation-confirm' ? (
           <View style={styles.signInForm}>
+            {activeAccountEmail ? (
+              <ThemedText testID="callback-signed-in-account" style={styles.accountMeta}>
+                {`Signed in as ${activeAccountEmail}`}
+              </ThemedText>
+            ) : null}
             {signInError ? <ThemedText accessibilityLiveRegion="polite">{signInError}</ThemedText> : null}
             <Pressable
               testID="callback-accept"
@@ -584,6 +665,16 @@ export default function AuthCallbackScreen() {
               disabled={sendingSignInLink}
               style={styles.button}>
               <ThemedText style={styles.buttonText}>{sendingSignInLink ? 'Accepting…' : 'Accept Invitation'}</ThemedText>
+            </Pressable>
+            <Pressable
+              testID="callback-switch-account"
+              accessibilityRole="button"
+              accessibilityState={{ disabled: sendingSignInLink, busy: sendingSignInLink }}
+              aria-disabled={sendingSignInLink}
+              onPress={() => void switchAccount()}
+              disabled={sendingSignInLink}
+              style={[styles.button, styles.secondaryButton]}>
+              <ThemedText style={[styles.buttonText, styles.secondaryButtonText]}>Use a different account</ThemedText>
             </Pressable>
             {declineConfirmation ? (
               <View style={styles.declineConfirmation}>
@@ -645,6 +736,20 @@ export default function AuthCallbackScreen() {
                   editable={!sendingSignInLink}
                   style={styles.emailInput}
                 />
+                <Pressable
+                  testID="callback-accept-after-signin"
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: acceptAfterVerification, disabled: sendingSignInLink }}
+                  disabled={sendingSignInLink}
+                  onPress={() => setAcceptAfterVerification((current) => !current)}
+                  style={styles.intentCheckboxRow}>
+                  <View style={[styles.intentCheckboxBox, acceptAfterVerification ? styles.intentCheckboxChecked : null]}>
+                    {acceptAfterVerification ? <ThemedText style={styles.intentCheckboxMark}>✓</ThemedText> : null}
+                  </View>
+                  <ThemedText style={styles.intentCheckboxLabel}>
+                    Accept this invitation automatically once my email is verified
+                  </ThemedText>
+                </Pressable>
                 {signInError ? <ThemedText accessibilityLiveRegion="polite">{signInError}</ThemedText> : null}
                 <Pressable
                   accessibilityRole="button"
@@ -777,5 +882,42 @@ const styles = StyleSheet.create({
   },
   secondaryButtonText: {
     color: Palette.leaf,
+  },
+  accountMeta: {
+    color: Palette.muted,
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  intentCheckboxRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SpacingScale.sm,
+    minHeight: SpacingScale.touchTarget,
+    paddingVertical: SpacingScale.xs,
+  },
+  intentCheckboxBox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: Palette.leaf,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Palette.card,
+  },
+  intentCheckboxChecked: {
+    backgroundColor: Palette.leaf,
+  },
+  intentCheckboxMark: {
+    color: Palette.card,
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: '700',
+  },
+  intentCheckboxLabel: {
+    flex: 1,
+    color: Palette.ink,
+    fontSize: 14,
+    lineHeight: 20,
   },
 });
