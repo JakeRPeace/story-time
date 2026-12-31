@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Storytime · The Reader invitation</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#203447;background:#faf7ef;font:16px/1.5 system-ui,sans-serif;--ink:#203447;--rust:#a0472c;--line:#ded7c8}main{max-width:1100px;margin:auto;padding:0 32px 40px}
+header,.bar,nav,.row,.controls{display:flex;align-items:center}header,.bar,.controls{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding:21px 0}b.brand{font: bold 25px Georgia;display:flex;align-items:center;gap:10px}
+small,.tag{font:bold 11px/1.5 system-ui;letter-spacing:1.6px;text-transform:uppercase}.tag{color:var(--rust)}
+h1,h2,h3,p{margin:0}h1{font:normal clamp(36px,5vw,60px)/1.08 Georgia;letter-spacing:-.045em;margin:25px 0 9px}h1 i{color:var(--rust)}p{color:#55616a}button,select{cursor:pointer;font:inherit;color:inherit;background:none;border:0}button:focus-visible,select:focus-visible{outline:3px solid #cc7840;outline-offset:3px}button:hover{filter:brightness(.94);text-decoration:underline;text-underline-offset:3px}
+nav{margin:24px 0;gap:4px;padding:5px;border-radius:15px;background:#ede8dd}nav button{flex:1;padding:12px 5px;border-radius:11px;font-size:15px;font-weight:600}nav [aria-pressed=true],.primary{background:var(--ink);color:white;box-shadow:0 3px 6px #192b3920}
+section{display:grid;grid-template-columns:1.24fr 1fr;gap:24px;align-items:start}
+.map,.stage{border:1px solid var(--line);border-radius:24px;overflow:hidden}.map{background:radial-gradient(#dcd8cd 0.8px,transparent .9px) 0 0/15px 15px,#f5f2e9;padding:20px 22px 25px}.bar{margin-bottom:16px}.bar button,.controls button,.minor{font-size:14px;font-weight:600}.bar button{text-decoration:underline;text-underline-offset:4px}
+.node{width:84%;margin:auto;background:#fffefa;box-shadow:0 2px 3px #2c26100b;border:1px solid #d9d5ca;border-radius:15px;padding:10px 14px;text-align:left;display:flex;align-items:center;gap:13px;position:relative;font-size:15px;font-weight:650;line-height:1.35}
+.node em{font-style:normal;font-weight:400;display:block;font-size:13px;color:#576572;margin-top:2px}
+.icon{display:grid;place-items:center;flex:none;background:#f4ebdd;color:#985032;border-radius:12px;height:36px;width:36px}.node.active{outline:2px solid #b55a36;background:#fff6e9;box-shadow:0 4px 12px #94452615}.active .icon{background:#ac4d2c;color:white}.done .icon{background:#e4ede3;color:#366249}.stem{height:22px;width:2px;background:#aba797;margin:auto;position:relative}.stem:after{content:'';position:absolute;bottom:2px;left:-3px;width:6px;height:6px;border:solid #aba797;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.handoff{color:#305f47;background:#e5efe4;font-size:13px;font-weight:600;border:1px solid #bbd0bd;border-radius:24px;width:fit-content;padding:6px 14px;margin:auto;text-align:center}.handoff+.stem{height:16px}
+.stage{background:#eae1ce;padding:19px 22px 23px;text-align:center;position:sticky;top:12px}.stage .bar{margin-bottom:13px}.phone{background:#fffcf4;border:7px solid #1b2c3b;border-radius:39px;width:min(100%,305px);margin:auto;overflow:hidden;box-shadow:0 14px 26px #45341926,0 0 0 2px #86919a;position:relative}.phone:before{content:'';width:77px;height:17px;top:7px;left:50%;transform:translateX(-50%);background:#142332;border-radius:15px;position:absolute}.scene{display:block;width:100%}.inside{padding:8px 19px 16px;min-height:248px;display:flex;flex-direction:column;align-items:center}.inside h2{font:normal 26px/1.1 Georgia;margin:7px 0 10px;letter-spacing:-.6px}.inside p{font-size:14px;margin-bottom:16px}.primary{padding:12px;border-radius:30px;font-size:14px;font-weight:600;width:100%;margin-top:auto}.minor{padding:9px 3px 0;color:#91452b}.phone:after{display:block;content:'';background:#263648;border-radius:4px;height:4px;width:84px;margin:0 auto 7px}
+.controls{max-width:315px;margin:18px auto 10px}.controls button{padding:6px 9px}button:disabled{opacity:.4;cursor:default}.dots{display:flex;gap:5px}.dots span{height:6px;width:6px;border-radius:5px;background:#bfb6a6}.dots .on{background:var(--rust);width:16px}.note{font-size:14px;max-width:370px;margin:auto;color:#384a54}
+details{margin-top:18px;border-top:1px solid var(--line);padding:15px 0}summary{cursor:pointer;font:22px Georgia}details p{margin:12px 0;max-width:74ch}select{font-size:14px;max-width:60%;padding:7px 25px 7px 10px;background:#fffdf7;border:1px solid var(--line);border-radius:10px;appearance:none;background-image:linear-gradient(45deg,transparent 50%,#203447 50%),linear-gradient(135deg,#203447 50%,transparent 50%);background-position:right 14px center,right 9px center;background-size:5px 5px;background-repeat:no-repeat}
+@media(max-width:900px){main{padding:0 12px 25px}section{gap:12px;grid-template-columns:1fr 1fr}.stage,.map{padding:14px 10px}.node{width:94%}}
+@media(max-width:660px){section{display:flex;flex-direction:column}.map,.stage{width:100%}.stage{position:static}header small{font-size:9px}nav button{font-size:13px}nav{margin:16px 0}.map{padding:12px}.node{padding:7px 10px}.stem{height:15px}.bar{margin-bottom:10px}h1{font-size:36px}.map .bar button{font-size:13px}.map{order:2}.stage{order:1}.phone{width:265px}.inside{min-height:218px}.scene{height:135px;object-fit:cover}.inside h2{font-size:23px}.inside p{margin-bottom:10px}}
+</style>
+<main>
+<header><b class="brand"><svg width="34" height="32" viewBox="0 0 34 32" fill="#203447"><path d="M1 9q8-2 15 4v17q-7-5-15-4M33 9q-8-2-15 4v17q7-5 15-4"/><path fill="#b85d38" d="M17 0q0 5 6 6-6 1-6 6-1-5-6-6 5-1 6-6"/></svg>Storytime</b><small>App only · Design proposal</small></header>
+<h1>The Reader <i>invitation</i></h1>
+<p>Follow an iPhone invitation from the App Clip to the first story, or try a Reader who already has Storytime.</p>
+<nav aria-label="Reader starting point"><button>No app yet</button><button>App · Signed out</button><button>App · Signed in</button></nav>
+<section>
+<div class="map"><div class="bar"><small>Journey map</small><button id="reset">Start over</button></div><div id="flow"></div></div>
+<div class="stage"><div class="bar"><small id="count"></small><select id="scenario" aria-label="Try a different outcome"></select></div>
+<div class="phone">
+<svg viewBox="0 0 300 185" class="scene" aria-hidden="true">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#122c46"/><stop offset=".55" stop-color="#466387"/><stop offset="1" stop-color="#f6bc91"/></linearGradient>
+<radialGradient id="halo"><stop stop-color="#ffedb4" stop-opacity=".42"/><stop offset="1" stop-color="#ffedb4" stop-opacity="0"/></radialGradient>
+<path id="pine" d="M0 0l-7 17 3-1-8 15 5-2-9 15h14v6h4v-6h14L7 29l5 2-8-15 3 1Z"/>
+<path id="star" d="M0-5Q0 0 4 0Q0 0 0 5Q0 0-4 0Q0 0 0-5" fill="#ffebaf"/>
+</defs>
+<path fill="url(#sky)" d="M0 0h300v185H0z"/><circle cx="208" cy="65" r="73" fill="url(#halo)"/><path fill="#ffedb7" d="M217 39a27 27 0 1 0 15 43 25 25 0 0 1-15-43"/>
+<g id="stars"></g><path fill="#687b88" d="M0 115Q48 81 115 118T300 94V185H0Z"/>
+<path fill="#3e5c67" d="M0 130Q40 155 151 117T300 124V185H0Z"/>
+<g fill="#263f4c"><use href="#pine" x="232" y="86"/><use href="#pine" transform="translate(255 66) scale(1.55)"/><use href="#pine" x="109" y="106"/></g>
+<path fill="#f5cea0" d="M133 116l20-20 20 20v29h-40z"/><path fill="#af6749" d="M173 115h32v29h-32z"/><path fill="#753f30" d="M187 91h7v17h-7z"/><path fill="#c66c43" d="M152 92h37l23 25h-38z"/><path fill="#352f33" d="M126 118l26-27 26 27h-7l-19-19-19 19z"/><path fill="#765143" d="M149 128q4-6 8 0v15h-8z"/><path fill="#ffef9d" stroke="#8f533e" stroke-width="2" d="M138 120h7v9h-7zM161 120h7v9h-7zM182 122h12v9h-12z"/><path stroke="#fff1d0" opacity=".5" fill="none" d="M190 87c-15-12 18-11-3-23s-29 3-39-13"/>
+<path fill="#233d49" d="M0 105Q58 126 127 140T300 108V185H0Z"/>
+<g fill="#142f3c"><use href="#pine" transform="translate(14 39) scale(2.4)"/><use href="#pine" transform="translate(49 65) scale(1.9)"/><use href="#pine" transform="translate(80 100) scale(1.3)"/><use href="#pine" transform="translate(289 40) scale(2.7)"/></g>
+<path fill="#fffcf4" d="M0 157Q65 137 150 174Q233 137 300 157V185H0Z"/><path stroke="#cea378" stroke-width="1.5" fill="none" d="M0 164Q65 144 150 178Q233 144 300 164"/>
+</svg>
+<div class="inside" id="screen" aria-live="polite"></div></div>
+<div class="controls"><button id="back">Back</button><div class="dots" id="dots"></div><button id="next">Next</button></div><p class="note" id="note"></p></div>
+</section>
+<details open><summary>How does the invite survive installation?</summary>
+<p>When the Reader taps “Save invitation,” the App Clip saves a private reference to the invitation in the iPhone’s Keychain. The full app replaces the Clip on that iPhone. On first launch, Storytime retrieves the reference and checks the invitation with the server.</p>
+<p>The Reader goes straight to the invitation. Installing the app never grants access. The invitation stays open for seven days from issue unless the parent revokes it or someone responds.</p></details>
+<details><summary>What if the invitation doesn’t carry over?</summary><p>Try “Clip unavailable” or “Handoff missing” above. If the Clip never opens or its saved reference is missing, reopen the original message after installation. For an email invitation, signing in with the verified invited address can also recover the invitation.</p><p>A connection problem offers a retry. Only the server can confirm that an invitation has ended.</p></details>
+<details><summary>What if someone forwards the message?</summary><p>A shared invitation can be claimed by the first eligible verified account with the link. Show the signed-in account before acceptance. For an invitation addressed to a particular email, require that verified address instead. Each accepted invitation grants access only to its selected Bookshelf.</p></details>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+$('stars').innerHTML=Array.from({length:58},(_,i)=>i%8?'<circle fill="#fff6d2" cx="'+(i*73%300)+'" cy="'+(i*43%95+9)+'" r="'+(.45+i%3*.28)+'"/>':'<use href="#star" x="'+(i*47%288+9)+'" y="'+(i*31%79+18)+'"/>').join('')
+const icons=[
+'M2 5h20v14H2zM2 5l10 8L22 5',
+'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+'M10 14a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-3 3m3 4a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l3-3',
+'M8 3 5 21M18 3l-3 18M3 8h19M2 16h19',
+'M12 21 3 12C-2 5 7 0 12 7c5-7 14-2 9 5Z',
+'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0',
+'M12 2 3 6v6q0 6 9 10 9-4 9-10V6ZM8 12l3 3 5-6',
+'M2 4q6-1 10 3 4-4 10-3v15q-6-1-10 2-4-3-10-2zM12 7v14',
+'M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v1']
+const steps={
+msg:[0,'Open the invitation','Messages · Private link','Messages','A story for someone special','You’re invited to read stories in Storytime. Open the invitation to see how it works.','Open invitation','The parent shares a private link. On a supported iPhone without Storytime, the Reader opens the App Clip from its card.'],
+clip:[4,'Open the App Clip','Check the invitation','Storytime · App Clip','You’re invited to read!','Record stories for someone you love. Save this invitation on your iPhone so it’s ready when you install Storytime.','Save invitation','The Clip checks that the invitation is active. No sign-in is needed to save it, and family details stay private.'],
+saved:[6,'Save invitation','App Clip · On this iPhone','Storytime · App Clip','Invitation saved','Install Storytime on this iPhone. Your invitation will be waiting when you open the app.','Get Storytime','Show this confirmation only after a successful Keychain save. The Reader can install now or come back before the invitation expires.'],
+install:[1,'Install and open Storytime','App Store · Same iPhone','App Store','Storytime','Record stories for your family. Open the full app when installation finishes.','Open Storytime','Storytime checks for a saved invitation before starting ordinary onboarding.'],
+browser:[1,'Get the full app','Safari · Clip unavailable','Safari','Get Storytime','Install Storytime, then return to your message and tap the invitation again.','View in App Store','Safari only helps with installation. No App Clip opened, so there is no saved invitation on this iPhone.'],
+link:[2,'Reopen the original link','Recovery · Messages','Messages','Open your invitation','Now that Storytime is installed, tap the original invitation to continue in the app.','Open in Storytime','The original link still refers to the same pending invitation. This extra tap is only needed if the handoff fails.'],
+missing:[8,'Find the invitation','First launch · Recovery','Storytime','Have an invitation?','If someone sent you a link, return to that message and open it again on this iPhone.','Return to message','There’s no saved reference. The original message still works without asking for a new invitation.'],
+email:[5,'Sign in with invited email','Recovery · Email invites only','Storytime','Find your invitation','Verify the address that received the invitation.\n\nreader@example.com','Verify email','Only an invitation addressed to this verified email can be recovered this way. A shared link requires the original message.'],
+invite:[4,'Review invitation','Storytime · Reader access','Storytime','You’re invited to be a Reader','Record stories for a family Bookshelf. Only the people with access to that Bookshelf can watch them.','Accept invitation','The app saves the invitation securely. Family names and photos stay private until acceptance succeeds.'],
+login:[5,'Verify email','New or existing account','Storytime','What’s your email?','Use your email to sign in or create an account. We’ll send a one-time code.\n\nreader@example.com','Send code','A sign-in code keeps the reader in the app. It proves ownership of the email.'],
+verify:[6,'Confirm sign-in','One-time email code','Storytime','Check your email','Enter the sign-in code sent to reader@example.com.\n\n4  2  8  1  6  5','Verify and join','The server checks the invite again and completes the acceptance the Reader requested. No second acceptance tap.'],
+profile:[5,'Set up Reader profile','New accounts only','Storytime','What should we call you?','Choose the name your family will see on your stories.\n\nAvery','Save my name','Reader onboarding skips parent setup. An existing profile goes straight to the Bookshelf.'],
+ready:[7,'Ready to read','Reader access granted','Storytime','You’re ready to read to Robin!','Your invitation is accepted. Choose a favorite book and record a story whenever you’re ready.','Record a Story','The invitation is now claimed. Reopening it with the same account returns to the Bookshelf while access is active.'],
+record:[7,'Record a Story','Reader’s Bookshelf','Storytime','Your first story','Choose a book and get comfortable. You can pause as you go and review before sharing.','Start over','End of the invitation journey. This walkthrough never uses your camera or microphone.'],
+library:[7,'Open Bookshelf','Reader’s Library','Storytime','Robin’s Bookshelf','Find this Bookshelf in your Library whenever you’re ready to read.','Start over','Once access is granted, the Reader can come back without the invitation.'],
+retry:[8,'Check again','Connection interrupted','Storytime','Let’s try that again','We couldn’t check the invitation. Reconnect and try again.','Try again','Keep the pending invitation. A network failure tells us nothing about its validity.'],
+expired:[8,'Request a new invite','Expired or revoked','Storytime','This invitation has ended','Ask the parent for a new invitation. The old link can’t be used.','Start over','Only a confirmed invalid or expired invitation ends this journey. No access is granted.'],
+switch:[5,'Switch account','Confirm the change','Storytime','Use another account?','Sign out on this device and keep this invitation while you sign in again.','Switch account','Preserve only the pending invitation during this deliberate account switch. Clear the previous account’s private data.'],
+decline:[8,'Confirm decline','No access granted','Storytime','Decline this invitation?','You won’t join this Bookshelf. The parent can invite you again later.','Confirm decline','Require a verified account before recording a decline. Signed-out readers can simply leave without consuming the invitation.'],
+exit:[7,'Leave invitation','No access granted','Storytime','Maybe another time','You can reopen the message while the invitation is still active.','Start over','Closing the screen leaves the invitation pending.'],
+closed:[7,'Invitation declined','No access granted','Storytime','Invitation declined','If you change your mind, ask the parent for another invitation.','Start over','The invitation can’t be used again.']
+}
+let mode=0,index=1,route=[],variant='',outcome='',ending='',fresh=true
+const tabs=[...document.querySelectorAll('nav button')]
+function build(){
+ route=['msg']
+ if(!mode){
+  if(variant==='browser')route.push('browser')
+  else {
+   if(variant==='expired'){route.push('expired');return}
+   route.push('clip','saved')
+  }
+  route.push('install')
+  if(variant==='browser')route.push('link')
+  if(variant==='missing')route.push('missing','link')
+  if(variant==='email')route.push('email')
+ }
+ if(variant==='expired'||variant==='revoked'){route.push('expired');return}
+ if(variant==='retry')route.push('retry')
+ if(variant==='claimed'){route.push('library');return}
+ route.push('invite')
+ if(outcome==='exit'){route.push('exit');return}
+ if(outcome==='decline'){route.push('decline','closed');return}
+ if(outcome==='switch')route.push('switch')
+ if((mode!==2&&variant!=='email')||outcome==='switch'){route.push('login','verify');if(fresh)route.push('profile')}
+ route.push('ready')
+ if(ending)route.push(ending)
+}
+function start(m,v=''){
+ mode=m;variant=v;outcome='';ending='';fresh=m===0
+ tabs.forEach((t,i)=>t.setAttribute('aria-pressed',i===m))
+ const options={'':'Main path',...(!m?{browser:'Clip unavailable',revoked:'Revoked after save',missing:'Handoff missing',email:'Email recovery'}:{}),...(m===2?{switch:'Switch account',claimed:'Already joined'}:{new:'New account',existing:'Existing account'}),retry:'Offline',expired:'Expired invite'}
+ $('scenario').innerHTML=Object.entries(options).map(([k,s])=>'<option value="'+k+'">'+s+'</option>').join('')
+ $('scenario').value=v
+ if(v==='switch')outcome='switch'
+ if(v==='new'||v==='existing')fresh=v==='new'
+ build();index=v?Math.max(1,route.indexOf(({new:'login',existing:'login',claimed:'library',revoked:'expired'})[v]||v)):1
+ render()
+}
+function node(k,i){
+ const [icon,name,desc]=steps[k],active=i===index&&route[i]===k
+ return '<button data-step="'+k+'" class="node '+(active?'active':i<index&&route[i]===k?'done':'')+'" '+(active?'aria-current="step"':'')+'><span class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[icon]+'"/></svg></span><span>'+name+'<em>'+desc+'</em></span></button>'
+}
+function render(){
+ const key=route[index],s=steps[key],signed=mode===2||variant==='email'
+ const automatic=!mode&&!['browser','missing','email'].includes(variant)
+ const stem='<div class="stem"></div>'
+ const bridge='<div class="handoff">Automatic invitation lookup</div>'
+ $('flow').innerHTML=route.map((k,i)=>(i?stem:'')+(automatic&&route[i-1]==='install'?bridge+stem:'')+node(k,i)).join('')
+ $('count').textContent='Step '+(index+1)+' of '+route.length
+ let body=s[5],action=s[6],secondary=''
+
+ if(key==='invite'){body+=signed?'\n\nSigned in as '+(variant==='email'?'reader':'alex')+'@example.com':'\n\nSign in to finish joining.';action=signed?'Accept invitation':'Accept and sign in'}
+ const alt=(id,t)=>'<button class="minor" data-alt="'+id+'">'+t+'</button>'
+ if(key==='invite')secondary=variant==='email'?alt('decline','Decline invitation'):signed?alt('switch','Use another account')+alt('decline','Decline invitation'):alt('exit','Maybe later')
+
+
+ if(key==='switch'||key==='decline')secondary=alt('cancel','Cancel')
+ if(key==='ready')secondary=alt('library','Open Bookshelf')
+ if(key==='login')secondary=alt('toggle',fresh?'Try an existing account':'Try a new account')
+ $('screen').innerHTML='<small class="tag">'+(key==='expired'&&!mode&&variant==='expired'?'Storytime · App Clip':s[3])+'</small><h2>'+s[4]+'</h2><p>'+body.replaceAll('\n','<br>')+'</p><button class="primary" id="action">'+action+'</button>'+secondary
+ $('note').textContent=key==='login'?(fresh?'New account. ':'Existing account. ')+s[7]:s[7]
+ if(key==='saved'&&variant==='missing')$('note').textContent='In this example the save succeeds, but the reference is missing when the full app starts.'
+ if(key==='invite'&&automatic)$('note').textContent='The invitation appeared automatically. The Reader can accept and sign in without returning to Messages.'
+ if(key==='saved'&&variant==='email')$('note').textContent='This example follows an email invitation when the saved reference cannot be retrieved.'
+ if(key==='invite'&&variant==='email')$('note').textContent='The server found the pending invitation for this verified address.'
+ if(key==='msg'&&mode)$('note').textContent='The link opens Storytime directly. The installed app checks the invitation and the active account.'
+ if(key==='msg'&&variant==='browser')$('note').textContent='This example starts in a browser that cannot launch the Clip.'
+ $('dots').innerHTML=route.map((k,i)=>'<span class="'+(i===index?'on':'')+'"></span>').join('')
+ $('back').disabled=index===0
+ $('next').textContent=key==='ready'?'Record':index===route.length-1?'Restart':'Next'
+ $('action').onclick=advance
+}
+function advance(event){
+ if(event?.target?.id==='action'&&route[index]==='invite'&&outcome){outcome='';ending='';build();if(variant==='switch')$('scenario').value=''}
+
+ if(route[index]==='ready'){ending='record';build()}
+ if(index===route.length-1)return start(mode)
+ index++;render()
+}
+$('screen').onclick=e=>{
+ const a=e.target.dataset.alt
+ if(!a)return
+
+ if(a==='toggle'){fresh=!fresh;if(['','new','existing'].includes(variant))$('scenario').value=fresh?'new':'existing'}
+ else if(a==='library'){ending=a;index++}
+ else if(a==='cancel'){outcome='';index=route.indexOf('invite');if(variant==='switch')$('scenario').value=''}
+ else {outcome=a;index++}
+ build();render()
+}
+$('flow').onclick=e=>{
+ const b=e.target.closest('button');if(!b)return
+ const k=b.dataset.step
+
+ index=route.indexOf(k);render()
+ if(matchMedia('(max-width:660px)').matches)document.querySelector('.stage').scrollIntoView({block:'start'})
+}
+tabs.forEach((t,i)=>t.onclick=()=>start(i))
+$('scenario').onchange=e=>start(mode,e.target.value)
+$('back').onclick=()=>{if(index){index--;render()}}
+$('next').onclick=advance
+$('reset').onclick=()=>{start(mode);index=0;render()}
+start(0)
+</script></html>

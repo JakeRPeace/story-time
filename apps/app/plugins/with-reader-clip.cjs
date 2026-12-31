@@ -1,0 +1,95 @@
+const { copyFileSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { IOSConfig, withXcodeProject } = require('expo/config-plugins');
+
+const name = 'ReaderClip';
+const sources = ['ReaderClipApp.swift', 'ReaderClipInvocation.swift'];
+const productType = 'com.apple.product-type.application.on-demand-install-capable';
+const { getBuildConfigurationsForListId, unquote } = IOSConfig.XcodeUtils;
+
+function addClip(project, bundleId, version) {
+  const objects = project.hash.project.objects;
+  const existing = Object.entries(objects.PBXNativeTarget).find(([, t]) => t.name && unquote(t.name) === name);
+  if (existing) {
+    if (unquote(existing[1].productType) !== productType) throw new Error('Conflicting ReaderClip target');
+    return existing[0];
+  }
+  // node-xcode only wires the dependency if these sections already exist.
+  objects.PBXContainerItemProxy ??= {};
+  objects.PBXTargetDependency ??= {};
+  const host = project.getFirstTarget();
+  // Start with the application file type (.app), then specialize the target.
+  const clip = project.addTarget(name, 'application', name, bundleId);
+  clip.pbxNativeTarget.productType = '"' + productType + '"';
+  // node-xcode serializes undefined fields literally, including file types.
+  const productRef = objects.PBXFileReference[clip.pbxNativeTarget.productReference];
+  delete productRef.fileEncoding;
+  delete productRef.lastKnownFileType;
+  const hostConfigs = getBuildConfigurationsForListId(project, host.firstTarget.buildConfigurationList);
+  for (const [, config] of getBuildConfigurationsForListId(project, clip.pbxNativeTarget.buildConfigurationList)) {
+    const parent = hostConfigs.find(([, c]) => c.name === config.name)[1].buildSettings;
+    Object.assign(config.buildSettings, {
+      CODE_SIGN_ENTITLEMENTS: 'ReaderClip/ReaderClip.entitlements',
+      CODE_SIGN_STYLE: 'Automatic',
+      CURRENT_PROJECT_VERSION: parent.CURRENT_PROJECT_VERSION || '1',
+      DEVELOPMENT_TEAM: parent.DEVELOPMENT_TEAM || 'T2TFJL5T26',
+      INFOPLIST_FILE: 'ReaderClip/Info.plist',
+      IPHONEOS_DEPLOYMENT_TARGET: parent.IPHONEOS_DEPLOYMENT_TARGET || '16.4',
+      MARKETING_VERSION: version,
+      SDKROOT: 'iphoneos',
+      SWIFT_VERSION: '5.0',
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: config.name === 'Debug' ? 'DEBUG' : '""',
+      TARGETED_DEVICE_FAMILY: parent.TARGETED_DEVICE_FAMILY || '1',
+    });
+  }
+
+  const sourcePhase = project.addBuildPhase(sources.map(file => name + '/' + file),
+    'PBXSourcesBuildPhase', 'Sources', clip.uuid).buildPhase;
+  const group = project.addPbxGroup([], name);
+  // References already include ReaderClip/ relative to the project root.
+  delete group.pbxGroup.path;
+  project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup);
+  for (const { value } of sourcePhase.files) {
+    const ref = objects.PBXBuildFile[value].fileRef;
+    delete objects.PBXFileReference[ref].explicitFileType;
+    group.pbxGroup.children.push({ value: ref, comment: objects.PBXFileReference[ref + '_comment'] });
+  }
+  project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', clip.uuid);
+  project.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', clip.uuid);
+
+  const embed = project.addBuildPhase([], 'PBXCopyFilesBuildPhase', 'Embed App Clips',
+    host.uuid, 'application', 'AppClips').buildPhase;
+  const [productId, product] = Object.entries(objects.PBXBuildFile)
+    .find(([, entry]) => entry.fileRef === clip.pbxNativeTarget.productReference);
+  product.settings = { ATTRIBUTES: ['RemoveHeadersOnCopy'] };
+  embed.files.push({ value: productId, comment: 'ReaderClip.app in Embed App Clips' });
+  return clip.uuid;
+}
+
+module.exports = function withReaderClip(config) {
+  if (config.ios.bundleIdentifier !== 'com.alipeace.familystory') {
+    throw new Error('ReaderClip parent identifier must match its entitlements');
+  }
+  const bundleId = config.ios.bundleIdentifier + '.ReaderClip';
+  config.ios.associatedDomains = [...new Set([...(config.ios.associatedDomains || []), 'appclips:story.peaces.lol'])];
+  config.ios.entitlements = {
+    ...config.ios.entitlements,
+    'com.apple.developer.associated-appclip-app-identifiers': ['$(AppIdentifierPrefix)' + bundleId],
+  };
+  return withXcodeProject(config, mod => {
+    const { projectRoot, platformProjectRoot } = mod.modRequest;
+    const targetDir = join(platformProjectRoot, name);
+    mkdirSync(targetDir, { recursive: true });
+    for (const file of [...sources, 'Info.plist', 'ReaderClip.entitlements']) {
+      copyFileSync(join(projectRoot, 'native', name, file), join(targetDir, file));
+    }
+    const id = addClip(mod.modResults, bundleId, config.version);
+    const project = mod.modRequest.projectName;
+    const schemes = join(platformProjectRoot, project + '.xcodeproj', 'xcshareddata', 'xcschemes');
+    mkdirSync(schemes, { recursive: true });
+    const template = readFileSync(join(projectRoot, 'native', name, 'ReaderClip.xcscheme'), 'utf8');
+    writeFileSync(join(schemes, 'ReaderClip.xcscheme'),
+      template.replaceAll('__TARGET__', id).replaceAll('__PROJECT__', project));
+    return mod;
+  });
+};

@@ -9,6 +9,7 @@ This plan records the current app, decisions, progress, and concrete work specs.
 - [Architecture](architecture.md) — the local implementation, replaceable seams, and cloud direction.
 - [Decisions](decisions.md) — dated choices and logged assumptions.
 - [Roadmap](roadmap.md) — full work items, including behavior specs and exact verification commands.
+- [Reader invitations through an App Clip](reader-app-clip.md) — proposed iPhone handoff, implementation order and acceptance checks.
 - [Open questions](open-questions.md) — the remaining decisions for Jake.
 - [Local baseline](../testing/local-baseline-2026-10-17.md) — checks against master through PR #59, including environment limitations.
 - [Production readiness](../operations/production-readiness.md) — deployment evidence and draft operational runbooks; gates remain open.

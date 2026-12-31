@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { VisibleFailures } from '@/components/ui/visible-failures';
+import { ReaderClipProbe } from '@/components/ui/reader-clip-probe';
 import { HeaderBackButton } from '@/components/navigation/header-back-button';
 import { primeReducedMotion } from '@/components/ui/motion';
 import { playerBackLabel, resolvePlayerBack, type PlayerBackAction, type PreviousRoute } from '@/components/player/player-back';
@@ -280,6 +281,7 @@ export default function RootLayout() {
           />
         </Stack>
         <OtaUpdateIndicator />
+        {process.env.EXPO_PUBLIC_READER_CLIP_PROBE === 'on' && Platform.OS === 'ios' && __DEV__ ? <ReaderClipProbe /> : null}
         <VisibleFailures />
       </AuthProvider>
     </ThemeProvider>
