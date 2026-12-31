@@ -44,6 +44,17 @@ async function verify() {
     assert.deepEqual(config.ios.associatedDomains, ['applinks:story.peaces.lol', 'appclips:story.peaces.lol']);
     assert.deepEqual(config.ios.entitlements['com.apple.developer.associated-appclip-app-identifiers'],
       ['$(AppIdentifierPrefix)' + bundleIdentifier + '.ReaderClip']);
+    const extensions = config.extra?.eas?.build?.experimental?.ios?.appExtensions;
+    assert.equal(extensions?.length, 1);
+    assert.equal(extensions[0].targetName, 'ReaderClip');
+    assert.equal(extensions[0].bundleIdentifier, bundleIdentifier + '.ReaderClip');
+    assert.equal(extensions[0].entitlements['com.apple.developer.on-demand-install-capable'], true);
+    assert.deepEqual(extensions[0].entitlements['com.apple.developer.parent-application-identifiers'],
+      ['$(AppIdentifierPrefix)' + bundleIdentifier]);
+    assert.deepEqual(extensions[0].entitlements['com.apple.developer.associated-domains'],
+      ['appclips:story.peaces.lol']);
+    const clipEntitlements = readFileSync(join(projectRoot, 'native/ReaderClip/ReaderClip.entitlements'), 'utf8');
+    assert.match(clipEntitlements, /<key>com\.apple\.developer\.on-demand-install-capable<\/key>\s*<true\/>/);
 
     for (let run = 0; run < 2; run++) {
       const result = await config.mods.ios.xcodeproj({

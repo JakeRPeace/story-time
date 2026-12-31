@@ -76,6 +76,36 @@ module.exports = function withReaderClip(config) {
     ...config.ios.entitlements,
     'com.apple.developer.associated-appclip-app-identifiers': ['$(AppIdentifierPrefix)' + bundleId],
   };
+  const existingExtensions = config.extra?.eas?.build?.experimental?.ios?.appExtensions || [];
+  config.extra = {
+    ...config.extra,
+    eas: {
+      ...config.extra?.eas,
+      build: {
+        ...config.extra?.eas?.build,
+        experimental: {
+          ...config.extra?.eas?.build?.experimental,
+          ios: {
+            ...config.extra?.eas?.build?.experimental?.ios,
+            appExtensions: [
+              ...existingExtensions.filter(ext => ext.targetName !== name),
+              {
+                targetName: name,
+                bundleIdentifier: bundleId,
+                entitlements: {
+                  'com.apple.developer.on-demand-install-capable': true,
+                  'com.apple.developer.parent-application-identifiers': [
+                    '$(AppIdentifierPrefix)' + config.ios.bundleIdentifier,
+                  ],
+                  'com.apple.developer.associated-domains': ['appclips:story.peaces.lol'],
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+  };
   return withXcodeProject(config, mod => {
     const { projectRoot, platformProjectRoot } = mod.modRequest;
     const targetDir = join(platformProjectRoot, name);

@@ -3,10 +3,12 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { onRequest } from '../../../web/links/functions/auth/callback';
+import { onRequest as onInviteRequest } from '../../../web/links/functions/invite';
 
 // Exercise the separate Pages project that the exported Expo routes bypass.
 test('Email return separates sign-in from invitation preview', async ({ page }) => {
   const html = readFileSync(resolve(__dirname, '../../../web/links/auth/callback/index.html'), 'utf8');
+  const inviteHtml = readFileSync(resolve(__dirname, '../../../web/links/invite/index.html'), 'utf8');
   let previews = 0;
   let previewStatus = 200;
   let previewPayload = { valid: true, childName: 'Synthetic Private Child' };
@@ -17,6 +19,13 @@ test('Email return separates sign-in from invitation preview', async ({ page }) 
       previews++;
       res.writeHead(previewStatus, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(previewPayload));
+    }
+    if (/^\/invite\/?$/.test(url.pathname)) {
+      const response = await onInviteRequest({
+        request: new Request(url),
+        next: async () => new Response(inviteHtml, { headers: { 'Content-Type': 'text/html' } }),
+      });
+      return res.writeHead(response.status, Object.fromEntries(response.headers)).end(await response.text());
     }
     if (!/^\/auth\/callback\/?$/.test(url.pathname)) return res.writeHead(404).end();
     const response = await onRequest({
@@ -52,6 +61,17 @@ test('Email return separates sign-in from invitation preview', async ({ page }) 
     await expect(page.locator('body')).not.toContainText('no longer available');
     await page.goto(base);
     await expect(page.locator('#open-app')).toBeHidden();
+
+    // Verify dedicated /invite route stays app-only and preserves fragment across 302.
+    const inviteBase = 'http://127.0.0.1:' + address.port + '/invite';
+    previewStatus = 200;
+    previewPayload = { valid: true, childName: 'Synthetic Private Child' };
+    await page.goto(inviteBase + '#token=' + 'c'.repeat(64));
+    await expect(page).toHaveURL(inviteBase + '/');
+    await expect.poll(() => previews).toBe(3);
+    await expect(page.getByRole('button', { name: 'Already installed? Open Storytime' })).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('Synthetic Private Child');
+    await expect(page.locator('body')).not.toContainText('Continue in browser');
   } finally {
     server.close();
   }

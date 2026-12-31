@@ -30,6 +30,8 @@ def verify(host_path):
     clip_id = clip.get("application-identifier", "")
     require(parent_id.endswith(".com.alipeace.familystory"), "Unexpected parent identifier.")
     require(clip_id == parent_id + ".ReaderClip", "Unexpected Clip identifier or signing prefix.")
+    require(clip.get("com.apple.developer.on-demand-install-capable") is True,
+            "Clip is missing the on-demand-install-capable entitlement.")
     require(clip.get("com.apple.developer.parent-application-identifiers") == [parent_id],
             "Clip is missing the matching parent entitlement.")
     require(host.get("com.apple.developer.associated-appclip-app-identifiers") == [clip_id],
