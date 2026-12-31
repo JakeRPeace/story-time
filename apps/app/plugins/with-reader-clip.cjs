@@ -7,11 +7,43 @@ const sources = ['ReaderClipApp.swift', 'ReaderClipInvocation.swift', 'ReaderCli
 const productType = 'com.apple.product-type.application.on-demand-install-capable';
 const { getBuildConfigurationsForListId, unquote } = IOSConfig.XcodeUtils;
 
-function addClip(project, bundleId, version) {
+function writeClipAssets(projectRoot, targetDir) {
+  const assetsDir = join(targetDir, 'Assets.xcassets');
+  const iconDir = join(assetsDir, 'AppIcon.appiconset');
+  mkdirSync(iconDir, { recursive: true });
+  writeFileSync(
+    join(assetsDir, 'Contents.json'),
+    JSON.stringify({ info: { author: 'xcode', version: 1 } }, null, 2) + '\n',
+  );
+  writeFileSync(
+    join(iconDir, 'Contents.json'),
+    JSON.stringify({
+      images: [
+        {
+          filename: 'AppIcon.png',
+          idiom: 'universal',
+          platform: 'ios',
+          size: '1024x1024',
+        },
+      ],
+      info: { author: 'xcode', version: 1 },
+    }, null, 2) + '\n',
+  );
+  copyFileSync(join(projectRoot, 'assets', 'images', 'icon.png'), join(iconDir, 'AppIcon.png'));
+}
+
+function addClip(project, bundleId, version, buildNumber) {
   const objects = project.hash.project.objects;
   const existing = Object.entries(objects.PBXNativeTarget).find(([, t]) => t.name && unquote(t.name) === name);
   if (existing) {
     if (unquote(existing[1].productType) !== productType) throw new Error('Conflicting ReaderClip target');
+    const host = project.getFirstTarget();
+    const hostConfigs = getBuildConfigurationsForListId(project, host.firstTarget.buildConfigurationList);
+    for (const [, config] of getBuildConfigurationsForListId(project, existing[1].buildConfigurationList)) {
+      const parent = hostConfigs.find(([, c]) => c.name === config.name)[1].buildSettings;
+      config.buildSettings.CURRENT_PROJECT_VERSION = String(buildNumber || parent.CURRENT_PROJECT_VERSION || '1');
+      config.buildSettings.MARKETING_VERSION = String(version || parent.MARKETING_VERSION || '1.0.0');
+    }
     return existing[0];
   }
   // node-xcode only wires the dependency if these sections already exist.
@@ -29,13 +61,14 @@ function addClip(project, bundleId, version) {
   for (const [, config] of getBuildConfigurationsForListId(project, clip.pbxNativeTarget.buildConfigurationList)) {
     const parent = hostConfigs.find(([, c]) => c.name === config.name)[1].buildSettings;
     Object.assign(config.buildSettings, {
+      ASSETCATALOG_COMPILER_APPICON_NAME: 'AppIcon',
       CODE_SIGN_ENTITLEMENTS: 'ReaderClip/ReaderClip.entitlements',
       CODE_SIGN_STYLE: 'Automatic',
-      CURRENT_PROJECT_VERSION: parent.CURRENT_PROJECT_VERSION || '1',
+      CURRENT_PROJECT_VERSION: String(buildNumber || parent.CURRENT_PROJECT_VERSION || '1'),
       DEVELOPMENT_TEAM: parent.DEVELOPMENT_TEAM || 'T2TFJL5T26',
       INFOPLIST_FILE: 'ReaderClip/Info.plist',
       IPHONEOS_DEPLOYMENT_TARGET: parent.IPHONEOS_DEPLOYMENT_TARGET || '16.4',
-      MARKETING_VERSION: version,
+      MARKETING_VERSION: String(version || parent.MARKETING_VERSION || '1.0.0'),
       SDKROOT: 'iphoneos',
       SWIFT_VERSION: '5.0',
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: config.name === 'Debug' ? 'DEBUG' : '""',
@@ -55,7 +88,15 @@ function addClip(project, bundleId, version) {
     group.pbxGroup.children.push({ value: ref, comment: objects.PBXFileReference[ref + '_comment'] });
   }
   project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', clip.uuid);
-  project.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', clip.uuid);
+  const resourcePhase = project.addBuildPhase([name + '/Assets.xcassets'],
+    'PBXResourcesBuildPhase', 'Resources', clip.uuid).buildPhase;
+  for (const { value } of resourcePhase.files) {
+    const ref = objects.PBXBuildFile[value].fileRef;
+    delete objects.PBXFileReference[ref].explicitFileType;
+    delete objects.PBXFileReference[ref].fileEncoding;
+    objects.PBXFileReference[ref].lastKnownFileType = 'folder.assetcatalog';
+    group.pbxGroup.children.push({ value: ref, comment: objects.PBXFileReference[ref + '_comment'] });
+  }
 
   const embed = project.addBuildPhase([], 'PBXCopyFilesBuildPhase', 'Embed App Clips',
     host.uuid, 'application', 'AppClips').buildPhase;
@@ -113,7 +154,8 @@ module.exports = function withReaderClip(config) {
     for (const file of [...sources, 'Info.plist', 'ReaderClip.entitlements']) {
       copyFileSync(join(projectRoot, 'native', name, file), join(targetDir, file));
     }
-    const id = addClip(mod.modResults, bundleId, config.version);
+    writeClipAssets(projectRoot, targetDir);
+    const id = addClip(mod.modResults, bundleId, config.version, config.ios.buildNumber);
     const project = mod.modRequest.projectName;
     const schemes = join(platformProjectRoot, project + '.xcodeproj', 'xcshareddata', 'xcschemes');
     mkdirSync(schemes, { recursive: true });

@@ -39,7 +39,7 @@ async function verify() {
     const template = join(projectRoot, 'node_modules/expo/template.tgz');
     writeFileSync(join(ios, pbx), execFileSync('tar', ['xOf', template, 'package/ios/' + pbx]));
     const config = withReaderClip({
-      version: '1.0.0', ios: { bundleIdentifier, associatedDomains: ['applinks:story.peaces.lol'] },
+      version: '1.0.0', ios: { bundleIdentifier, buildNumber: '42', associatedDomains: ['applinks:story.peaces.lol'] },
     });
     assert.deepEqual(config.ios.associatedDomains, ['applinks:story.peaces.lol', 'appclips:story.peaces.lol']);
     assert.deepEqual(config.ios.entitlements['com.apple.developer.associated-appclip-app-identifiers'],
@@ -84,17 +84,29 @@ async function verify() {
       assert.equal(sources.length, 1);
       assert.deepEqual(sources[0].files.map(f => unquote(o.PBXFileReference[o.PBXBuildFile[f.value].fileRef].path)),
         ['ReaderClip/ReaderClipApp.swift', 'ReaderClip/ReaderClipInvocation.swift', 'ReaderClip/ReaderClipKeychainPayload.swift']);
+      const resources = clip.buildPhases.map(p => o.PBXResourcesBuildPhase[p.value]).filter(Boolean);
+      assert.equal(resources.length, 1);
+      assert.deepEqual(resources[0].files.map(f => unquote(o.PBXFileReference[o.PBXBuildFile[f.value].fileRef].path)),
+        ['ReaderClip/Assets.xcassets']);
       const group = Object.values(o.PBXGroup).find(entry => entry.name === 'ReaderClip');
       assert.equal(group.path, undefined);
-      assert.deepEqual(group.children.map(file => file.value),
-        sources[0].files.map(file => o.PBXBuildFile[file.value].fileRef));
+      assert.deepEqual(group.children.map(file => file.value), [
+        ...sources[0].files.map(file => o.PBXBuildFile[file.value].fileRef),
+        ...resources[0].files.map(file => o.PBXBuildFile[file.value].fileRef),
+      ]);
       const configs = getBuildConfigurationsForListId(project, clip.buildConfigurationList);
       assert.equal(configs.length, 2);
       for (const [, { buildSettings: settings }] of configs) {
         assert.equal(unquote(settings.PRODUCT_BUNDLE_IDENTIFIER), bundleIdentifier + '.ReaderClip');
+        assert.equal(settings.ASSETCATALOG_COMPILER_APPICON_NAME, 'AppIcon');
+        assert.equal(String(settings.CURRENT_PROJECT_VERSION), '42');
         assert.equal(settings.CODE_SIGN_ENTITLEMENTS, 'ReaderClip/ReaderClip.entitlements');
         assert.equal(settings.INFOPLIST_FILE, 'ReaderClip/Info.plist');
       }
+      assert.deepEqual(
+        readFileSync(join(ios, 'ReaderClip/Assets.xcassets/AppIcon.appiconset/AppIcon.png')),
+        readFileSync(join(projectRoot, 'assets/images/icon.png')),
+      );
       for (const file of ['ReaderClipApp.swift', 'ReaderClipInvocation.swift', 'ReaderClipKeychainPayload.swift', 'Info.plist', 'ReaderClip.entitlements']) {
         assert.deepEqual(readFileSync(join(ios, 'ReaderClip', file)), readFileSync(join(projectRoot, 'native/ReaderClip', file)));
       }
