@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { FontStyle, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { isHostedPreviewEnabled } from '@/data/hosted-preview';
 import {
@@ -98,6 +99,8 @@ export function resolveOtaBannerState(input: {
 
 function ActiveOtaUpdateIndicator() {
   const insets = useSafeAreaInsets();
+  const reloadSpring = usePressSpring({ scaleTo: 0.95, translateY: 1 });
+  const badgeSpring = usePressSpring({ scaleTo: 0.95, translateY: 1 });
   const {
     currentlyRunning,
     isChecking,
@@ -242,41 +245,50 @@ function ActiveOtaUpdateIndicator() {
   return (
     <View pointerEvents="box-none" style={styles.overlay}>
       {banner ? (
-        <View
-          testID="ota-update-banner"
-          accessibilityLiveRegion="polite"
-          style={[
-            styles.banner,
-            { marginTop: Math.max(insets.top, SpacingScale.sm) + SpacingScale.xs },
-            banner.tone === 'ready' && styles.bannerReady,
-            banner.tone === 'error' && styles.bannerError,
-          ]}>
-          {banner.showSpinner ? (
-            <ActivityIndicator
-              size="small"
-              color={banner.tone === 'ready' ? Palette.meadowInk : Palette.moss}
-            />
-          ) : null}
-          <Text
+        <StoryReveal
+          key={`${banner.tone}:${banner.showReloadButton ? 'manual' : 'auto'}`}
+          distance={-10}
+          scaleFrom={0.96}
+          duration={220}
+          style={{ marginTop: Math.max(insets.top, SpacingScale.sm) + SpacingScale.xs }}>
+          <View
+            testID="ota-update-banner"
+            accessibilityLiveRegion="polite"
             style={[
-              styles.bannerText,
-              banner.tone === 'ready' && styles.bannerTextReady,
-              banner.tone === 'error' && styles.bannerTextError,
+              styles.banner,
+              banner.tone === 'ready' && styles.bannerReady,
+              banner.tone === 'error' && styles.bannerError,
             ]}>
-            {banner.message}
-          </Text>
-          {banner.showReloadButton ? (
-            <Pressable
-              testID="ota-update-reload-button"
-              accessibilityRole="button"
-              accessibilityLabel="Reload Now"
-              hitSlop={8}
-              onPress={() => void triggerReload()}
-              style={styles.reloadButton}>
-              <Text style={styles.reloadButtonLabel}>Reload Now</Text>
-            </Pressable>
-          ) : null}
-        </View>
+            {banner.showSpinner ? (
+              <ActivityIndicator
+                size="small"
+                color={banner.tone === 'ready' ? Palette.meadowInk : Palette.moss}
+              />
+            ) : null}
+            <Text
+              style={[
+                styles.bannerText,
+                banner.tone === 'ready' && styles.bannerTextReady,
+                banner.tone === 'error' && styles.bannerTextError,
+              ]}>
+              {banner.message}
+            </Text>
+            {banner.showReloadButton ? (
+              <Pressable
+                testID="ota-update-reload-button"
+                accessibilityRole="button"
+                accessibilityLabel="Reload Now"
+                hitSlop={8}
+                onPress={() => void triggerReload()}
+                onPressIn={reloadSpring.onPressIn}
+                onPressOut={reloadSpring.onPressOut}>
+                <MotionView style={[styles.reloadButton, reloadSpring.animatedStyle]}>
+                  <Text style={styles.reloadButtonLabel}>Reload Now</Text>
+                </MotionView>
+              </Pressable>
+            ) : null}
+          </View>
+        </StoryReveal>
       ) : null}
 
       {previewLabel ? (
@@ -292,8 +304,11 @@ function ActiveOtaUpdateIndicator() {
             accessibilityLabel={`${previewLabel}. Tap to check for updates.`}
             hitSlop={10}
             onPress={() => void checkAndFetchUpdate(true)}
-            style={({ pressed }) => [styles.badge, pressed && styles.badgePressed]}>
-            <Text style={styles.badgeText}>{previewLabel}</Text>
+            onPressIn={badgeSpring.onPressIn}
+            onPressOut={badgeSpring.onPressOut}>
+            <MotionView style={[styles.badge, badgeSpring.animatedStyle]}>
+              <Text style={styles.badgeText}>{previewLabel}</Text>
+            </MotionView>
           </Pressable>
         </View>
       ) : null}

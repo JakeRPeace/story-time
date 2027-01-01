@@ -12,7 +12,7 @@ import { PlayerButton, PlayerLinkButton } from '@/components/player/player-butto
 import { readerRowTestIdPart } from '@/components/readers/readers-screen';
 import { ThemedText } from '@/components/themed-text';
 import { BookplateCard } from '@/components/ui/bookplate-card';
-import { MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
+import { MotionView, SelectionPop, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
 import { BookshelfMaxWidth, FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
@@ -259,7 +259,7 @@ export function ParentSettingsScreen() {
                   {children.length > 0 ? (
                     <View style={styles.list}>
                       {children.map((child, index) => (
-                        <StoryReveal key={child.id} delay={Math.min(index * 50, 200)} distance={8} duration={280}>
+                        <StoryReveal key={child.id} delay={Math.min(index * 38, 220)} distance={8} duration={240}>
                           <ChildSettingsRow child={child} />
                         </StoryReveal>
                       ))}
@@ -306,7 +306,11 @@ export function ParentSettingsScreen() {
                           onPress={() => setDeleteMyStories((current) => !current)}
                           style={styles.checkboxRow}>
                           <View style={[styles.checkboxBox, deleteMyStories && styles.checkboxBoxChecked]}>
-                            {deleteMyStories ? <View style={styles.checkmark} /> : null}
+                            {deleteMyStories ? (
+                              <SelectionPop>
+                                <View style={styles.checkmark} />
+                              </SelectionPop>
+                            ) : null}
                           </View>
                           <ThemedText type="small" style={styles.checkboxLabel}>Also delete my Stories</ThemedText>
                         </Pressable>
@@ -349,7 +353,7 @@ export function ParentSettingsScreen() {
 }
 
 function ChildSettingsRow({ child }: { child: BookshelfSummary }) {
-  const spring = usePressSpring({ scaleTo: 0.985, translateY: 1.5 });
+  const spring = usePressSpring({ scaleTo: 0.975, translateY: 1.5 });
   return (
     <Pressable
       accessibilityRole="button"
@@ -357,8 +361,7 @@ function ChildSettingsRow({ child }: { child: BookshelfSummary }) {
       testID={`settings-child-${readerRowTestIdPart(child.id)}`}
       onPress={() => router.push({ pathname: '/settings/child/[id]', params: { id: child.id } })}
       onPressIn={spring.onPressIn}
-      onPressOut={spring.onPressOut}
-      style={({ pressed }) => [pressed && styles.rowPressed]}>
+      onPressOut={spring.onPressOut}>
       <MotionView style={[styles.row, spring.animatedStyle]}>
         <ChildAvatar
           photoPath={child.childPhotoPath}

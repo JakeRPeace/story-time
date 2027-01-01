@@ -238,7 +238,7 @@ export function LibraryScreen() {
                   </ThemedText>
                   <View style={styles.shelfList}>
                     {ownedBookshelves.map((bookshelf, index) => (
-                      <StoryReveal key={bookshelf.id} delay={Math.min(index * 55, 275)} distance={10} duration={320}>
+                      <StoryReveal key={bookshelf.id} delay={Math.min(index * 38, 260)} distance={8} duration={240}>
                         <LibraryBookshelfUnit bookshelf={bookshelf} canManage newCount={newCountForShelf(bookshelf, true)} index={index} />
                       </StoryReveal>
                     ))}
@@ -250,7 +250,7 @@ export function LibraryScreen() {
                   </ThemedText>
                   <View style={styles.shelfList}>
                     {invitedBookshelves.map((bookshelf, index) => (
-                      <StoryReveal key={bookshelf.id} delay={Math.min((ownedBookshelves.length + index) * 55, 275)} distance={10} duration={320}>
+                      <StoryReveal key={bookshelf.id} delay={Math.min((ownedBookshelves.length + index) * 38, 260)} distance={8} duration={240}>
                         <LibraryBookshelfUnit bookshelf={bookshelf} canManage={false} newCount={0} index={ownedBookshelves.length + index} />
                       </StoryReveal>
                     ))}
@@ -262,7 +262,7 @@ export function LibraryScreen() {
                 {bookshelves.map((bookshelf, index) => {
                   const canManage = resolveBookshelfCapabilities(bookshelf, viewer).canManage;
                   return (
-                    <StoryReveal key={bookshelf.id} delay={Math.min(index * 55, 275)} distance={10} duration={320}>
+                    <StoryReveal key={bookshelf.id} delay={Math.min(index * 38, 260)} distance={8} duration={240}>
                       <LibraryBookshelfUnit bookshelf={bookshelf} canManage={canManage} newCount={newCountForShelf(bookshelf, canManage)} index={index} />
                     </StoryReveal>
                   );
@@ -373,7 +373,7 @@ function LibraryBookshelfUnit({
   newCount?: number;
   index?: number;
 }) {
-  const spring = usePressSpring({ scaleTo: 0.985, translateY: 1.5 });
+  const spring = usePressSpring({ scaleTo: 0.975, translateY: 1.5 });
   const isSageCard = index % 2 === 1;
   const count = bookshelf.storyCount ?? 0;
   const metaText = canManage
@@ -393,7 +393,7 @@ function LibraryBookshelfUnit({
           accessibilityLabel={a11ySummary}
           onPressIn={spring.onPressIn}
           onPressOut={spring.onPressOut}
-          style={({ pressed }) => [styles.cardTarget, pressed && styles.pressed]}>
+          style={styles.cardTarget}>
           <MotionView style={spring.animatedStyle}>
             <BookplateCard style={[styles.shelfCard, isSageCard ? styles.shelfCardSage : styles.shelfCardCream]}>
               <View style={styles.cardHeading}>
@@ -535,6 +535,7 @@ const styles = StyleSheet.create({
   shelfUnit: { gap: 0 },
   shelfCard: {
     borderRadius: 15,
+    borderCurve: 'continuous',
     paddingVertical: SpacingScale.md + 4,
     paddingHorizontal: SpacingScale.lg,
   },

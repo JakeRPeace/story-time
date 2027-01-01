@@ -198,6 +198,7 @@ export const readersUiStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Palette.hairline,
     borderRadius: 12,
+    borderCurve: 'continuous',
     backgroundColor: Palette.card,
   },
   checkboxSelected: { borderColor: Palette.moss, backgroundColor: Palette.sageSoft },
@@ -242,6 +243,7 @@ const styles = StyleSheet.create({
   cardTitle: { color: Palette.leaf },
   card: {
     borderRadius: 13,
+    borderCurve: 'continuous',
     gap: SpacingScale.md,
     padding: SpacingScale.lg,
   },
@@ -256,6 +258,7 @@ const styles = StyleSheet.create({
     borderLeftWidth: 3,
     borderLeftColor: Palette.sage,
     borderRadius: 13,
+    borderCurve: 'continuous',
     backgroundColor: Palette.meadowTint,
   },
   errorNotice: { borderLeftColor: Palette.errorInk, backgroundColor: Palette.errorTint },

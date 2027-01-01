@@ -141,7 +141,7 @@ export function StoryCard({
 }) {
   const date = useStoryDate(story.createdAt);
   const recoveryNotice = story.recoveryIncomplete ? 'Part of this Story couldn’t be recovered.' : undefined;
-  const spring = usePressSpring({ scaleTo: 0.985, translateY: 1.5 });
+  const spring = usePressSpring({ scaleTo: 0.975, translateY: 1.5 });
 
   return (
     <Link href={{ pathname: '/story/[id]', params: { id: story.id, bookshelfId } }} asChild>
@@ -158,7 +158,7 @@ export function StoryCard({
           .join(', ')}
         onPressIn={spring.onPressIn}
         onPressOut={spring.onPressOut}
-        style={({ pressed }) => [styles.target, pressed && styles.pressed]}>
+        style={styles.target}>
         <MotionView style={[styles.container, spring.animatedStyle]}>
           <StoryCover story={story} />
           <View style={styles.details}>
@@ -218,18 +218,17 @@ const styles = StyleSheet.create({
   container: {
     ...Tactile?.bookplateCard,
     borderRadius: 13,
+    borderCurve: 'continuous',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 13,
     padding: 12,
   },
-  pressed: {
-    opacity: 0.96,
-  },
   bookShadowWrap: {
     width: 58,
     height: 76,
     borderRadius: Radii.sm,
+    borderCurve: 'continuous',
   },
   bookFrame: {
     width: 58,
@@ -237,6 +236,7 @@ const styles = StyleSheet.create({
     position: 'relative',
     overflow: 'hidden',
     borderRadius: Radii.sm,
+    borderCurve: 'continuous',
   },
   bookShadowWrapLarge: {
     width: 104,

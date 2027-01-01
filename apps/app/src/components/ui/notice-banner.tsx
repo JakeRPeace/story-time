@@ -41,6 +41,7 @@ const styles = StyleSheet.create({
     paddingVertical: SpacingScale.md,
     paddingHorizontal: SpacingScale.lg,
     borderRadius: 13,
+    borderCurve: 'continuous',
     borderWidth: 0,
     borderLeftWidth: 3,
     borderLeftColor: Palette.sage,

@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { GardenArtwork } from '@/components/garden/garden-artwork';
+import { MotionView, usePressSpring } from '@/components/ui/motion';
 import { FontFamily, Palette } from '@/constants/theme';
 
 /** Shared 44×44 header back control with botanical chevron icon. */
@@ -14,6 +15,7 @@ export function HeaderBackButton({
   tone?: 'light' | 'dark';
 }) {
   const color = tone === 'dark' ? Palette.playerInk : Palette.muted;
+  const spring = usePressSpring({ scaleTo: 0.95, translateY: 0 });
 
   return (
     <Pressable
@@ -22,11 +24,15 @@ export function HeaderBackButton({
       testID="header-back-button"
       hitSlop={4}
       onPress={onPress}
-      style={({ pressed }) => [styles.headerBackTarget, pressed && styles.headerBackPressed]}>
-      <View style={styles.iconBox}>
-        <GardenArtwork variant="icon-back" color={color} />
-      </View>
-      <Text maxFontSizeMultiplier={1.35} style={[styles.headerBackLabel, { color }]}>{label}</Text>
+      onPressIn={spring.onPressIn}
+      onPressOut={spring.onPressOut}
+      style={({ pressed }) => [pressed && styles.headerBackPressed]}>
+      <MotionView style={[styles.headerBackTarget, spring.animatedStyle]}>
+        <View style={styles.iconBox}>
+          <GardenArtwork variant="icon-back" color={color} />
+        </View>
+        <Text maxFontSizeMultiplier={1.35} style={[styles.headerBackLabel, { color }]}>{label}</Text>
+      </MotionView>
     </Pressable>
   );
 }

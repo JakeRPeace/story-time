@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import * as ReactNative from 'react-native';
-import type { StyleProp, ViewStyle } from 'react-native';
+import type { LayoutChangeEvent, StyleProp, ViewStyle } from 'react-native';
 
 const { Platform, StyleSheet, View } = ReactNative;
 
@@ -18,6 +18,29 @@ const CAN_ANIMATE = Boolean(
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 export const MotionView = (CAN_ANIMATE ? AnimatedApi.View : View) as typeof ReactNative.Animated.View;
+
+/**
+ * Unified app-wide motion vocabulary (Appllama native motion discipline):
+ * - Responsive (finger-driven): critically damped springs that start from live state.
+ * - Narrative (system-driven): under 300ms with strong exponential ease-out.
+ */
+export const MotionTokens = {
+  durationFast: 150,
+  durationBase: 240,
+  durationEmphasis: 280,
+  staggerStep: 38,
+  staggerCap: 260,
+  springSnap: { stiffness: 420, damping: 32, mass: 0.9 },
+  springPressIn: { stiffness: 520, damping: 34, mass: 0.75 },
+  springPressOut: { stiffness: 360, damping: 28, mass: 0.85 },
+  springPop: { stiffness: 380, damping: 22, mass: 0.9 },
+} as const;
+
+function easeOutStrong() {
+  if (typeof EasingApi?.bezier === 'function') return EasingApi.bezier(0.23, 1, 0.32, 1);
+  if (typeof EasingApi?.out === 'function' && EasingApi?.cubic) return EasingApi.out(EasingApi.cubic);
+  return undefined;
+}
 
 /** `null` until a native read lands. Web can answer synchronously. */
 let cachedReducedMotion: boolean | null = null;
@@ -110,14 +133,14 @@ export function useReducedMotion(): boolean {
 }
 
 /**
- * Calm storybook entrance: glides gently into place like laying a bookplate card onto rag paper.
+ * Calm storybook entrance: glides swiftly into place with strong ease-out (< 300ms).
  * Resolves immediately with zero motion when Reduce Motion is enabled or during SSR/tests.
  */
 export function StoryReveal({
   children,
   delay = 0,
-  duration = 320,
-  distance = 10,
+  duration = MotionTokens.durationBase,
+  distance = 8,
   scaleFrom,
   style,
 }: {
@@ -150,7 +173,7 @@ export function StoryReveal({
       progress.setValue(1);
       setSettled(true);
     };
-    const easing = EasingApi?.out ? EasingApi.out(EasingApi.cubic) : undefined;
+    const easing = easeOutStrong();
     const animation = AnimatedApi.timing(progress, {
       toValue: 1,
       duration,
@@ -197,7 +220,7 @@ export function StoryReveal({
 }
 
 /**
- * Whisper-gentle vertical float (3px over 4.6s) for decorative storybook illustrations.
+ * Whisper-gentle vertical float (2.5–3px over 4.6s) for decorative storybook illustrations.
  * Pauses completely when Reduce Motion is enabled.
  */
 export function GentleFloat({
@@ -256,12 +279,12 @@ export function GentleFloat({
 }
 
 /**
- * Tactile spring press physics for stitched-linen buttons and bookplate cards.
+ * Tactile critically-damped spring press physics for buttons and bookplate cards.
  * Keeps the outer Pressable bounding box stable (preserving 44pt/48dp tap targets & `<Link asChild>`)
- * while smoothly depressing the inner visual face (`MotionView`) on press.
+ * while smoothly depressing the inner visual face (`MotionView`) on press-in and releasing cleanly.
  */
 export function usePressSpring({
-  scaleTo = 0.98,
+  scaleTo = 0.97,
   translateY = 1.5,
   disabled = false,
 }: {
@@ -283,13 +306,12 @@ export function usePressSpring({
     };
   }, [active]);
 
-  const play = useCallback((toValue: number, tension: number, friction: number) => {
+  const play = useCallback((toValue: number, springConfig: { stiffness: number; damping: number; mass: number }) => {
     if (!active || !press || typeof AnimatedApi?.spring !== 'function') return;
     running.current?.stop();
     const animation = AnimatedApi.spring(press, {
       toValue,
-      tension,
-      friction,
+      ...springConfig,
       useNativeDriver: USE_NATIVE_DRIVER,
     });
     running.current = animation;
@@ -298,11 +320,11 @@ export function usePressSpring({
 
   const onPressIn = useCallback(() => {
     if (disabled) return;
-    play(1, 340, 22);
+    play(1, MotionTokens.springPressIn);
   }, [disabled, play]);
 
   const onPressOut = useCallback(() => {
-    play(0, 260, 18);
+    play(0, MotionTokens.springPressOut);
   }, [play]);
 
   const animatedStyle = active && press
@@ -333,9 +355,94 @@ export function usePressSpring({
 
 /**
  * Crisp spring pop for momentary beats like the 3-2-1 recording countdown.
- * Key by the changing value (`key={countdown}`) to replay on each beat.
+ * Includes a subtle expanding halo ripple behind the number; key by the changing
+ * value (`key={countdown}`) to replay cleanly on each beat.
  */
 export function CountdownPop({
+  children,
+  ringColor,
+  style,
+}: {
+  children: ReactNode;
+  ringColor?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const reduced = useReducedMotion();
+  const [pop] = useState(() => (CAN_ANIMATE ? new AnimatedApi.Value(reduced ? 1 : 0) : null));
+  const [ring] = useState(() => (CAN_ANIMATE ? new AnimatedApi.Value(0) : null));
+  const active = CAN_ANIMATE && !reduced && pop != null;
+
+  useEffect(() => {
+    if (!pop) return;
+    if (!active) {
+      pop.setValue(1);
+      ring?.setValue(1);
+      return;
+    }
+    const spring = AnimatedApi.spring(pop, {
+      toValue: 1,
+      ...MotionTokens.springPop,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    });
+    spring.start();
+    let ringAnim: { start: () => void; stop: () => void } | undefined;
+    if (ring && ringColor) {
+      ring.setValue(0);
+      const easing = easeOutStrong();
+      ringAnim = AnimatedApi.timing(ring, {
+        toValue: 1,
+        duration: 540,
+        ...(easing ? { easing } : {}),
+        useNativeDriver: USE_NATIVE_DRIVER,
+      });
+      ringAnim.start();
+    }
+    return () => {
+      spring.stop();
+      ringAnim?.stop();
+    };
+  }, [active, pop, ring, ringColor]);
+
+  const popStyle = active && pop
+    ? {
+        opacity: pop.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] }),
+        transform: [
+          {
+            scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.72, 1] }),
+          },
+        ],
+      }
+    : null;
+
+  return (
+    <View style={styles.countdownWrap} pointerEvents="none">
+      {active && ring && ringColor ? (
+        <MotionView
+          pointerEvents="none"
+          style={[
+            styles.countdownRing,
+            {
+              borderColor: ringColor,
+              opacity: ring.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0, 0.45, 0] }),
+              transform: [
+                {
+                  scale: ring.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.85] }),
+                },
+              ],
+            },
+          ]}
+        />
+      ) : null}
+      <MotionView style={popStyle ? [style, popStyle] : style}>{children}</MotionView>
+    </View>
+  );
+}
+
+/**
+ * Tactile spring pop for radio dots, checkmarks, and active badge pills when toggled on.
+ * Stays static when Reduce Motion is enabled.
+ */
+export function SelectionPop({
   children,
   style,
 }: {
@@ -354,8 +461,7 @@ export function CountdownPop({
     }
     const animation = AnimatedApi.spring(pop, {
       toValue: 1,
-      tension: 210,
-      friction: 14,
+      ...MotionTokens.springPop,
       useNativeDriver: USE_NATIVE_DRIVER,
     });
     animation.start();
@@ -364,16 +470,207 @@ export function CountdownPop({
 
   const popStyle = active && pop
     ? {
-        opacity: pop.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] }),
         transform: [
           {
-            scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.68, 1] }),
+            scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.65, 1] }),
           },
         ],
       }
     : null;
 
   return <MotionView style={popStyle ? [style, popStyle] : style}>{children}</MotionView>;
+}
+
+/**
+ * Native-driver horizontal progress fill for press-and-hold controls (e.g. Story Time lock pill).
+ * Animates strictly on `transform` (`translateX` + `scaleX`) with zero JS intervals or layout thrash.
+ */
+export function HoldProgressFill({
+  active: holding,
+  durationMs,
+  color,
+  style,
+}: {
+  active: boolean;
+  durationMs: number;
+  color: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const reduced = useReducedMotion();
+  const [width, setWidth] = useState(0);
+  const [progress] = useState(() => (CAN_ANIMATE ? new AnimatedApi.Value(0) : null));
+  const runningRef = useRef<{ stop: () => void } | null>(null);
+
+  useEffect(() => {
+    if (!progress || !CAN_ANIMATE) return;
+    runningRef.current?.stop();
+    if (reduced) {
+      progress.setValue(holding ? 1 : 0);
+      return;
+    }
+    if (holding) {
+      progress.setValue(0);
+      const linear = EasingApi?.linear;
+      const animation = AnimatedApi.timing(progress, {
+        toValue: 1,
+        duration: durationMs,
+        ...(linear ? { easing: linear } : {}),
+        useNativeDriver: USE_NATIVE_DRIVER,
+      });
+      runningRef.current = animation;
+      animation.start();
+    } else {
+      const easing = easeOutStrong();
+      const animation = AnimatedApi.timing(progress, {
+        toValue: 0,
+        duration: MotionTokens.durationFast,
+        ...(easing ? { easing } : {}),
+        useNativeDriver: USE_NATIVE_DRIVER,
+      });
+      runningRef.current = animation;
+      animation.start();
+    }
+    return () => {
+      runningRef.current?.stop();
+      runningRef.current = null;
+    };
+  }, [holding, durationMs, progress, reduced]);
+
+  const onLayout = useCallback((event: LayoutChangeEvent) => {
+    const nextWidth = event.nativeEvent.layout.width;
+    if (nextWidth > 0 && Math.abs(nextWidth - width) > 0.5) setWidth(nextWidth);
+  }, [width]);
+
+  if (!CAN_ANIMATE || !progress) {
+    return (
+      <View
+        pointerEvents="none"
+        style={[
+          styles.holdFillHost,
+          style,
+          holding ? { backgroundColor: color, opacity: 1 } : null,
+        ]}
+      />
+    );
+  }
+
+  return (
+    <View pointerEvents="none" onLayout={onLayout} style={[styles.holdFillHost, style]}>
+      {reduced ? (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: color, opacity: holding ? 0.9 : 0 }]} />
+      ) : (
+        <MotionView
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              backgroundColor: color,
+              transform: [
+                {
+                  translateX: progress.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [-width / 2, 0],
+                  }),
+                },
+                {
+                  scaleX: progress,
+                },
+              ],
+            },
+          ]}
+        />
+      )}
+    </View>
+  );
+}
+
+/**
+ * Critically-damped sliding thumb for segmented controls (e.g. Adult View / Story Time).
+ * Translates smoothly on the native driver; snaps instantly under Reduce Motion.
+ */
+export function SegmentedThumb({
+  activeIndex,
+  count,
+  inset = 4,
+  style,
+}: {
+  activeIndex: number;
+  count: number;
+  inset?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const reduced = useReducedMotion();
+  const [containerWidth, setContainerWidth] = useState(0);
+  const [pos] = useState(() => (CAN_ANIMATE ? new AnimatedApi.Value(activeIndex) : null));
+  const initializedRef = useRef(false);
+
+  useEffect(() => {
+    if (!pos || !CAN_ANIMATE) return;
+    if (!initializedRef.current || reduced) {
+      initializedRef.current = true;
+      pos.setValue(activeIndex);
+      return;
+    }
+    const animation = AnimatedApi.spring(pos, {
+      toValue: activeIndex,
+      ...MotionTokens.springSnap,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [activeIndex, pos, reduced]);
+
+  const onLayout = useCallback((event: LayoutChangeEvent) => {
+    const nextWidth = event.nativeEvent.layout.width;
+    if (nextWidth > 0 && Math.abs(nextWidth - containerWidth) > 0.5) setContainerWidth(nextWidth);
+  }, [containerWidth]);
+
+  const innerWidth = Math.max(0, containerWidth - inset * 2);
+  const segmentWidth = count > 0 ? innerWidth / count : 0;
+
+  return (
+    <View pointerEvents="none" onLayout={onLayout} style={styles.segmentTrack}>
+      {segmentWidth > 0 ? (
+        CAN_ANIMATE && pos ? (
+          <MotionView
+            pointerEvents="none"
+            style={[
+              styles.segmentThumb,
+              {
+                top: inset,
+                bottom: inset,
+                left: inset,
+                width: segmentWidth,
+                transform: [
+                  {
+                    translateX: pos.interpolate({
+                      inputRange: [0, Math.max(1, count - 1)],
+                      outputRange: [0, segmentWidth * Math.max(1, count - 1)],
+                    }),
+                  },
+                ],
+              },
+              style,
+            ]}
+          />
+        ) : (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.segmentThumb,
+              {
+                top: inset,
+                bottom: inset,
+                left: inset + segmentWidth * activeIndex,
+                width: segmentWidth,
+              },
+              style,
+            ]}
+          />
+        )
+      ) : null}
+    </View>
+  );
 }
 
 /**
@@ -399,18 +696,18 @@ export function BreathingHalo({
       pulse?.setValue(0);
       return;
     }
-    const easing = EasingApi?.inOut ? EasingApi.inOut(EasingApi.ease) : undefined;
+    const easing = EasingApi?.inOut ? EasingApi.inOut(EasingApi.sin ?? EasingApi.ease) : undefined;
     const loop = AnimatedApi.loop(
       AnimatedApi.sequence([
         AnimatedApi.timing(pulse, {
           toValue: 1,
-          duration: 900,
+          duration: 950,
           ...(easing ? { easing } : {}),
           useNativeDriver: USE_NATIVE_DRIVER,
         }),
         AnimatedApi.timing(pulse, {
           toValue: 0,
-          duration: 900,
+          duration: 950,
           ...(easing ? { easing } : {}),
           useNativeDriver: USE_NATIVE_DRIVER,
         }),
@@ -433,10 +730,10 @@ export function BreathingHalo({
               height: size,
               borderRadius: radius,
               backgroundColor: color,
-              opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.36, 0.04] }),
+              opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.38, 0.04] }),
               transform: [
                 {
-                  scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.85] }),
+                  scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.9] }),
                 },
               ],
             },
@@ -463,5 +760,37 @@ const styles = StyleSheet.create({
   },
   haloRing: {
     position: 'absolute',
+  },
+  countdownWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  countdownRing: {
+    position: 'absolute',
+    width: 112,
+    height: 112,
+    borderRadius: 56,
+    borderWidth: 2.5,
+  },
+  holdFillHost: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    overflow: 'hidden',
+  },
+  segmentTrack: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  segmentThumb: {
+    position: 'absolute',
+    borderRadius: 9,
+    borderCurve: 'continuous',
   },
 });

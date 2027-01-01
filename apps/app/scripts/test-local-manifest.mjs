@@ -2499,7 +2499,7 @@ try {
     Alert: { alert: (...args) => uiState.alerts.push(args) },
     Platform: { get OS() { return uiState.os; } }, StyleSheet: { create: value => value },
     Palette: {}, Radii: {}, SpacingScale: {}, Shadows: {}, Tactile: {}, FontFamily: { bodySemiBold: 'body-semibold' }, FontStyle: {}, BookshelfMaxWidth: 100,
-    ProfileSetupCard: 'ProfileSetupCard', StoryReveal: 'StoryReveal', PaperWash: 'PaperWash',
+    ProfileSetupCard: 'ProfileSetupCard', StoryReveal: 'StoryReveal', SegmentedThumb: 'SegmentedThumb', HoldProgressFill: 'HoldProgressFill', SelectionPop: 'SelectionPop', MotionTokens: { durationBase: 240, durationEmphasis: 280, durationFast: 150, staggerCap: 260, staggerStep: 38 }, PaperWash: 'PaperWash',
     useAppActivityGuard() {},
     readerInvitationRepository: { listReaders: async () => [] },
     requireOptionalNativeModule: () => null,

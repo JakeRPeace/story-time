@@ -69,7 +69,7 @@ function AvatarChoiceTile({
   onPress: () => void;
   children: ReactNode;
 }) {
-  const spring = usePressSpring({ scaleTo: 0.95, translateY: 1.25 });
+  const spring = usePressSpring({ scaleTo: 0.94, translateY: 1 });
   return (
     <Pressable
       accessibilityRole="radio"
@@ -181,6 +181,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1.5,
     borderBottomColor: Palette.bevelEdge,
     borderRadius: Radii.lg,
+    borderCurve: 'continuous',
     backgroundColor: Palette.card,
     ...Shadows?.vellumButton,
   },

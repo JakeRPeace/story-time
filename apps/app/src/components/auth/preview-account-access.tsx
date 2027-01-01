@@ -8,7 +8,7 @@ import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { BookplateCard } from '@/components/ui/bookplate-card';
 import { InsetField } from '@/components/ui/inset-field';
-import { GentleFloat, StoryReveal } from '@/components/ui/motion';
+import { GentleFloat, MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { APP_NAME } from '@/constants/brand';
 import { Palette, SpacingScale } from '@/constants/theme';
@@ -89,17 +89,19 @@ export function PreviewAccountAccess() {
     }
   }
 
+  const backSpring = usePressSpring({ scaleTo: 0.95, translateY: 0, disabled: busy });
+
   if (mode === 'welcome') {
     return (
       <View style={styles.welcomeStage}>
-        <StoryReveal distance={8} duration={380}>
+        <StoryReveal distance={8} scaleFrom={0.96} duration={280}>
           <GentleFloat amplitude={3}>
             <View style={styles.welcomeMedallion}>
               <Image source={storytimeLogo} accessibilityLabel={`${APP_NAME} birds forming an open book`} resizeMode="contain" style={styles.welcomeArtwork} />
             </View>
           </GentleFloat>
         </StoryReveal>
-        <StoryReveal delay={70} distance={8} duration={340} style={styles.welcomeHeader}>
+        <StoryReveal delay={55} distance={8} duration={260} style={styles.welcomeHeader}>
           <ThemedText type="hero" accessibilityRole="header" style={styles.centered}>
             {APP_NAME}
           </ThemedText>
@@ -107,12 +109,12 @@ export function PreviewAccountAccess() {
             Stories from the people who love them.
           </ThemedText>
         </StoryReveal>
-        <StoryReveal delay={130} distance={8} duration={320}>
+        <StoryReveal delay={110} distance={8} duration={240}>
           <ThemedText style={styles.welcomeBody}>
             Fill a Bookshelf with Stories from family and friends, wherever they are.
           </ThemedText>
         </StoryReveal>
-        <StoryReveal delay={190} distance={8} duration={320} style={styles.welcomeActions}>
+        <StoryReveal delay={165} distance={8} duration={240} style={styles.welcomeActions}>
           <PlayerButton
             label="Create an Account"
             variant="onMediaPrimary"
@@ -158,17 +160,20 @@ export function PreviewAccountAccess() {
             disabled={busy}
             hitSlop={4}
             onPress={handleBack}
+            onPressIn={backSpring.onPressIn}
+            onPressOut={backSpring.onPressOut}
             style={({ pressed }) => [
-              styles.fallbackBackButton,
               pressed && !busy && styles.fallbackBackPressed,
               busy && styles.fallbackBackDisabled,
             ]}>
-            <View style={styles.fallbackBackIcon}>
-              <GardenArtwork variant="icon-back" color={Palette.moss} />
-            </View>
-            <ThemedText type="smallBold" style={styles.fallbackBackLabel}>
-              Back
-            </ThemedText>
+            <MotionView style={[styles.fallbackBackButton, backSpring.animatedStyle]}>
+              <View style={styles.fallbackBackIcon}>
+                <GardenArtwork variant="icon-back" color={Palette.moss} />
+              </View>
+              <ThemedText type="smallBold" style={styles.fallbackBackLabel}>
+                Back
+              </ThemedText>
+            </MotionView>
           </Pressable>
         </View>
       )}

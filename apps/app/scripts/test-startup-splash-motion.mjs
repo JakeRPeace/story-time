@@ -570,4 +570,115 @@ nativeMotionStubs.created = [];
   assert.match(library, /<ScrollView\s+keyboardShouldPersistTaps="handled"/);
 }
 
+// 7. MotionTokens, HoldProgressFill, SegmentedThumb, and SelectionPop honor native-driver & Reduce Motion invariants.
+{
+  const storyTimeSource = await readFile(new URL('../src/components/bookshelf/story-time-view.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(storyTimeSource, /\bsetInterval\b/, 'HoldToExitButton must not drive fill progress with JS setInterval');
+
+  const springCalls = [];
+  const timingCalls = [];
+  const effects = [];
+  const createdValues = [];
+
+  class TrackedAnimatedValue {
+    constructor(initial) {
+      this.value = initial;
+      createdValues.push(this);
+    }
+    setValue(next) {
+      this.value = next;
+    }
+    interpolate(config) {
+      return { interpolatedFrom: this, config };
+    }
+  }
+
+  const buildMotion = (reduceMotion) => {
+    effects.length = 0;
+    springCalls.length = 0;
+    timingCalls.length = 0;
+    createdValues.length = 0;
+    let stateIdx = 0;
+    return loadTsModule('@/components/ui/motion', {
+      stubs: {
+        react: {
+          ...DEFAULT_STUBS.react,
+          useEffect: (fn) => effects.push(fn),
+          useState: (initial) => {
+            const idx = stateIdx++;
+            if (idx === 0) return [reduceMotion, () => {}];
+            return [typeof initial === 'function' ? initial() : initial, () => {}];
+          },
+        },
+        'react-native': {
+          ...DEFAULT_STUBS['react-native'],
+          Platform: { OS: 'ios', select: (spec) => spec.ios ?? spec.default },
+          AccessibilityInfo: {
+            isReduceMotionEnabled: () => Promise.resolve(reduceMotion),
+            addEventListener: () => ({ remove() {} }),
+          },
+          Animated: {
+            Value: TrackedAnimatedValue,
+            View: 'AnimatedView',
+            timing: (val, cfg) => {
+              timingCalls.push({ val, cfg });
+              return { start() {}, stop() {} };
+            },
+            spring: (val, cfg) => {
+              springCalls.push({ val, cfg });
+              return { start() {}, stop() {} };
+            },
+            parallel: () => ({ start() {}, stop() {} }),
+            sequence: () => ({ start() {}, stop() {} }),
+            loop: () => ({ start() {}, stop() {} }),
+          },
+          Easing: {
+            bezier: (...pts) => (t) => (pts.length ? t : t),
+            out: (fn) => fn,
+            inOut: (fn) => fn,
+            cubic: (t) => t,
+            linear: (t) => t,
+            sin: (t) => t,
+          },
+        },
+      },
+    });
+  };
+
+  const motionAllowed = buildMotion(false);
+  assert.ok(motionAllowed.MotionTokens.durationBase < 300, 'default narrative duration stays under 300ms');
+  assert.ok(motionAllowed.MotionTokens.staggerCap <= 260, 'list stagger stays capped to prevent sluggish long lists');
+
+  // HoldProgressFill uses native-driver timing when holding and never animates layout width.
+  const holdEl = motionAllowed.HoldProgressFill({ active: true, durationMs: 2500, color: '#2F5741' });
+  assert.equal(holdEl.type, 'View');
+  for (const eff of effects.splice(0)) eff();
+  assert.ok(
+    timingCalls.some((call) => call.cfg.toValue === 1 && call.cfg.duration === 2500 && call.cfg.useNativeDriver === true),
+    'HoldProgressFill drives hold fill on the native driver',
+  );
+
+  // SelectionPop animates with a spring when motion is allowed, and snaps to 1 under Reduce Motion.
+  const motionPop = buildMotion(false);
+  const popEl = motionPop.SelectionPop({ children: 'dot' });
+  assert.equal(popEl.type, 'AnimatedView');
+  for (const eff of effects.splice(0)) eff();
+  assert.ok(
+    springCalls.some((call) => call.cfg.toValue === 1 && call.cfg.useNativeDriver === true),
+    'SelectionPop uses a native-driver spring',
+  );
+
+  const motionReduced = buildMotion(true);
+  const reducedPop = motionReduced.SelectionPop({ children: 'dot' });
+  assert.equal(reducedPop.type, 'AnimatedView');
+  for (const eff of effects.splice(0)) eff();
+  assert.equal(springCalls.length, 0, 'SelectionPop skips spring animation under Reduce Motion');
+  assert.ok(createdValues.some((v) => v.value === 1), 'SelectionPop starts at resting scale 1 under Reduce Motion');
+
+  // SegmentedThumb renders its sliding track container.
+  const thumbEl = motionReduced.SegmentedThumb({ activeIndex: 1, segmentCount: 2, inset: 3, thumbStyle: { backgroundColor: '#fff' } });
+  assert.equal(thumbEl.type, 'View');
+  assert.equal(thumbEl.props.pointerEvents, 'none');
+}
+
 console.log('Startup splash, motion, and OTA indicator tests passed.');

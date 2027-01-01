@@ -339,7 +339,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, storyTime = false, is
 
       {failed ? (
         <Overlay>
-          <View style={styles.errorCard}>
+          <StoryReveal distance={8} scaleFrom={0.96} duration={220} style={styles.errorCard}>
             <Text style={styles.errorTitle} accessibilityRole="header">
               We couldn’t play this Story right now.
             </Text>
@@ -359,7 +359,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, storyTime = false, is
                 </PlayerButtonRow>
               </>
             )}
-          </View>
+          </StoryReveal>
         </Overlay>
       ) : sourceResolutionPending ? (
         <SourceLoadingStatus label="Loading Story…" />
@@ -381,7 +381,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, storyTime = false, is
       ) : phase === 'ended' ? (
         <Overlay>
           {nextStory ? (
-            <StoryReveal key="up-next" distance={12} scaleFrom={0.96} duration={360} style={styles.endBookplate}>
+            <StoryReveal key="up-next" distance={10} scaleFrom={0.95} duration={260} style={styles.endBookplate}>
               <Text style={styles.eyebrow} accessibilityRole="header">
                 Up Next
               </Text>
@@ -405,7 +405,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, storyTime = false, is
               </PlayerButtonRow>
             </StoryReveal>
           ) : (
-            <StoryReveal key="the-end" distance={12} scaleFrom={0.96} duration={360} style={styles.endBookplate}>
+            <StoryReveal key="the-end" distance={10} scaleFrom={0.95} duration={260} style={styles.endBookplate}>
               <Text style={styles.theEnd} accessibilityRole="header" accessibilityLabel="The End">
                 The End ❤️
               </Text>
@@ -469,6 +469,7 @@ const styles = StyleSheet.create({
     width: '100%',
     aspectRatio: 16 / 9,
     borderRadius: Radii.xl,
+    borderCurve: 'continuous',
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(249, 245, 236, 0.14)',
@@ -495,6 +496,7 @@ const styles = StyleSheet.create({
     paddingVertical: SpacingScale.lg,
     paddingHorizontal: SpacingScale.xl,
     borderRadius: Radii.xl,
+    borderCurve: 'continuous',
     borderWidth: 1,
     borderColor: Palette.bevelEdge,
     backgroundColor: 'rgba(250, 245, 234, 0.96)',
@@ -509,6 +511,7 @@ const styles = StyleSheet.create({
     width: '100%',
     backgroundColor: Palette.errorTint,
     borderRadius: Radii.lg,
+    borderCurve: 'continuous',
     borderWidth: 1,
     borderColor: Palette.errorRule,
     borderLeftWidth: 3.5,

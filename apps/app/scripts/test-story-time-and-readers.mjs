@@ -241,7 +241,14 @@ const resolve = (node) => {
   const { StoryTimeView } = loadTsModule('@/components/bookshelf/story-time-view', {
     stubs: {
       '@/components/bookshelf/story-card': { StoryCover: 'StoryCover', ReaderAvatar: 'ReaderAvatar' },
-      '@/components/ui/motion': { MotionView: 'MotionView', StoryReveal: 'StoryReveal', useReducedMotion: () => false, usePressSpring: () => ({ onPressIn() {}, onPressOut() {}, animatedStyle: undefined }) },
+      '@/components/ui/motion': {
+        HoldProgressFill: 'HoldProgressFill',
+        MotionTokens: { durationBase: 240, durationEmphasis: 280, durationFast: 150, staggerCap: 260, staggerStep: 38 },
+        MotionView: 'MotionView',
+        StoryReveal: 'StoryReveal',
+        useReducedMotion: () => false,
+        usePressSpring: () => ({ onPressIn() {}, onPressOut() {}, animatedStyle: undefined }),
+      },
     },
   });
   let exited = 0;

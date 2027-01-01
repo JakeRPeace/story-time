@@ -6,7 +6,7 @@ import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { StoryPromptSpark } from '@/components/record/story-prompt-spark';
 import { ThemedText } from '@/components/themed-text';
-import { MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
+import { MotionView, SelectionPop, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { FontFamily, FontStyle, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
 import {
   containsDisallowedStoryPromptText,
@@ -414,7 +414,7 @@ function StoryTypeChoice({
   description: string;
   onPress: () => void;
 }) {
-  const spring = usePressSpring({ scaleTo: 0.985, translateY: 1.25 });
+  const spring = usePressSpring({ scaleTo: 0.975, translateY: 1.5 });
   return (
     <Pressable
       testID={testID}
@@ -423,15 +423,13 @@ function StoryTypeChoice({
       onPress={onPress}
       onPressIn={spring.onPressIn}
       onPressOut={spring.onPressOut}>
-      {({ pressed }) => (
-        <MotionView style={[styles.typeChoice, tone === 'sage' ? styles.typeChoiceSage : styles.typeChoiceCream, pressed && styles.pressed, spring.animatedStyle]}>
-          <GardenArtwork variant={artwork} style={styles.choiceArt} />
-          <View style={styles.choiceText}>
-            <ThemedText type="cardTitle" accessibilityRole="header" style={styles.choiceHeading}>{heading}</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary" style={styles.choiceCopy}>{description}</ThemedText>
-          </View>
-        </MotionView>
-      )}
+      <MotionView style={[styles.typeChoice, tone === 'sage' ? styles.typeChoiceSage : styles.typeChoiceCream, spring.animatedStyle]}>
+        <GardenArtwork variant={artwork} style={styles.choiceArt} />
+        <View style={styles.choiceText}>
+          <ThemedText type="cardTitle" accessibilityRole="header" style={styles.choiceHeading}>{heading}</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary" style={styles.choiceCopy}>{description}</ThemedText>
+        </View>
+      </MotionView>
     </Pressable>
   );
 }
@@ -446,7 +444,7 @@ function SelectionDataNotice() {
 
 function BookResult({ book, selected, onPress }: { book: Book; selected: boolean; onPress: () => void }) {
   const author = book.author?.trim() || 'Author not listed';
-  const spring = usePressSpring({ scaleTo: 0.985, translateY: 1.5 });
+  const spring = usePressSpring({ scaleTo: 0.975, translateY: 1.5 });
   return (
     <Pressable
       testID={`book-result-${book.id.replace(/[^A-Za-z0-9_-]/g, '-')}`}
@@ -456,24 +454,26 @@ function BookResult({ book, selected, onPress }: { book: Book; selected: boolean
       onPress={onPress}
       onPressIn={spring.onPressIn}
       onPressOut={spring.onPressOut}>
-      {({ pressed }) => (
-        <MotionView style={[styles.bookResult, selected && styles.selectedOption, pressed && styles.pressed, spring.animatedStyle]}>
-          <BookCover title={book.title} coverUrl={book.coverUrl} />
-          <View style={styles.bookMetadata}>
-            <ThemedText type="subtitle">{book.title}</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">{author}</ThemedText>
-          </View>
-          <View style={[styles.radio, selected && styles.radioSelected]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            {selected && <View style={styles.radioDot} />}
-          </View>
-        </MotionView>
-      )}
+      <MotionView style={[styles.bookResult, selected && styles.selectedOption, spring.animatedStyle]}>
+        <BookCover title={book.title} coverUrl={book.coverUrl} />
+        <View style={styles.bookMetadata}>
+          <ThemedText type="subtitle">{book.title}</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">{author}</ThemedText>
+        </View>
+        <View style={[styles.radio, selected && styles.radioSelected]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {selected && (
+            <SelectionPop>
+              <View style={styles.radioDot} />
+            </SelectionPop>
+          )}
+        </View>
+      </MotionView>
     </Pressable>
   );
 }
 
 function PromptChoice({ prompt, tone = 'cream', selected, onPress }: { prompt: string; tone?: 'cream' | 'blush' | 'sage'; selected: boolean; onPress: () => void }) {
-  const spring = usePressSpring({ scaleTo: 0.985, translateY: 1.25 });
+  const spring = usePressSpring({ scaleTo: 0.975, translateY: 1.5 });
   const toneStyle = tone === 'blush' ? styles.promptBlush : tone === 'sage' ? styles.promptSage : styles.promptCream;
   return (
     <Pressable
@@ -483,14 +483,16 @@ function PromptChoice({ prompt, tone = 'cream', selected, onPress }: { prompt: s
       onPress={onPress}
       onPressIn={spring.onPressIn}
       onPressOut={spring.onPressOut}>
-      {({ pressed }) => (
-        <MotionView style={[styles.promptChoice, toneStyle, selected && styles.selectedOption, pressed && styles.pressed, spring.animatedStyle]}>
-          <ThemedText style={styles.promptText}>{prompt}</ThemedText>
-          <View style={[styles.radio, selected && styles.radioSelected]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            {selected && <View style={styles.radioDot} />}
-          </View>
-        </MotionView>
-      )}
+      <MotionView style={[styles.promptChoice, toneStyle, selected && styles.selectedOption, spring.animatedStyle]}>
+        <ThemedText style={styles.promptText}>{prompt}</ThemedText>
+        <View style={[styles.radio, selected && styles.radioSelected]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {selected && (
+            <SelectionPop>
+              <View style={styles.radioDot} />
+            </SelectionPop>
+          )}
+        </View>
+      </MotionView>
     </Pressable>
   );
 }
@@ -691,6 +693,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SpacingScale.lg,
     paddingVertical: SpacingScale.md,
     borderRadius: 14,
+    borderCurve: 'continuous',
   },
   promptCream: {
     backgroundColor: Palette.vellum,

@@ -4,7 +4,7 @@ import { Keyboard, Platform, Pressable, StyleSheet, TextInput, View } from 'reac
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
-import { StoryReveal } from '@/components/ui/motion';
+import { MotionView, SelectionPop, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { FontFamily, FontStyle, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 import {
   fetchStoryPromptIdeas,
@@ -103,29 +103,15 @@ export function StoryPromptSpark({
               style={styles.themeList}
               accessibilityRole="radiogroup"
               accessibilityLabel="Story mood">
-              {STORY_PROMPT_THEMES.map((option) => {
-                const selected = option.value === theme;
-                return (
-                  <Pressable
-                    key={option.value}
-                    testID={`story-prompt-theme-${option.value}`}
-                    accessibilityRole="radio"
-                    accessibilityLabel={option.label}
-                    accessibilityState={{ checked: selected }}
-                    onPress={() => setTheme(option.value)}
-                    style={({ pressed }) => [
-                      styles.themeChip,
-                      selected && styles.themeChipSelected,
-                      pressed && styles.pressed,
-                    ]}>
-                    <ThemedText
-                      type="smallBold"
-                      style={selected ? styles.themeChipTextSelected : styles.themeChipText}>
-                      {option.label}
-                    </ThemedText>
-                  </Pressable>
-                );
-              })}
+              {STORY_PROMPT_THEMES.map((option) => (
+                <ThemeChip
+                  key={option.value}
+                  testID={`story-prompt-theme-${option.value}`}
+                  label={option.label}
+                  selected={option.value === theme}
+                  onPress={() => setTheme(option.value)}
+                />
+              ))}
             </View>
           </View>
 
@@ -174,49 +160,109 @@ export function StoryPromptSpark({
               style={styles.ideasList}
               accessibilityRole="radiogroup"
               accessibilityLabel="Suggested personal story prompts">
-              {ideas.map((idea, index) => {
-                const selected = selectedPrompt === idea.prompt;
-                return (
-                  <Pressable
-                    key={idea.id}
-                    testID={`story-prompt-idea-${index}`}
-                    accessibilityRole="radio"
-                    accessibilityLabel={`${idea.prompt}. Talking points: ${idea.talkingPoints.join(', ')}`}
-                    accessibilityState={{ checked: selected }}
-                    onPress={() => onSelectIdea(idea)}
-                    style={({ pressed }) => [pressed && styles.pressed]}>
-                    <StoryReveal
-                      delay={Math.min(index * 45, 180)}
-                      distance={8}
-                      duration={260}
-                      style={[styles.ideaCard, selected && styles.ideaCardSelected]}>
-                      <View style={styles.ideaTopRow}>
-                        <ThemedText style={styles.ideaPrompt}>
-                          {idea.prompt}
-                        </ThemedText>
-                        <View
-                          style={[styles.radio, selected && styles.radioSelected]}
-                          accessibilityElementsHidden
-                          importantForAccessibility="no-hide-descendants">
-                          {selected && <View style={styles.radioDot} />}
-                        </View>
-                      </View>
-                      <View style={styles.talkingPoints}>
-                        {idea.talkingPoints.map((point, pointIndex) => (
-                          <ThemedText key={`${idea.id}-point-${pointIndex}`} type="small" style={styles.talkingPointText}>
-                            {`• ${point}`}
-                          </ThemedText>
-                        ))}
-                      </View>
-                    </StoryReveal>
-                  </Pressable>
-                );
-              })}
+              {ideas.map((idea, index) => (
+                <SparkIdeaOption
+                  key={idea.id}
+                  testID={`story-prompt-idea-${index}`}
+                  accessibilityLabel={`${idea.prompt}. Talking points: ${idea.talkingPoints.join(', ')}`}
+                  idea={idea}
+                  index={index}
+                  selected={selectedPrompt === idea.prompt}
+                  onPress={() => onSelectIdea(idea)}
+                />
+              ))}
             </View>
           )}
         </StoryReveal>
       )}
     </View>
+  );
+}
+
+function ThemeChip({
+  testID,
+  label,
+  selected,
+  onPress,
+}: {
+  testID: string;
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const spring = usePressSpring({ scaleTo: 0.95, translateY: 1 });
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="radio"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: selected }}
+      onPress={onPress}
+      onPressIn={spring.onPressIn}
+      onPressOut={spring.onPressOut}>
+      <MotionView style={[styles.themeChip, selected && styles.themeChipSelected, spring.animatedStyle]}>
+        <ThemedText
+          type="smallBold"
+          style={selected ? styles.themeChipTextSelected : styles.themeChipText}>
+          {label}
+        </ThemedText>
+      </MotionView>
+    </Pressable>
+  );
+}
+
+function SparkIdeaOption({
+  testID,
+  accessibilityLabel,
+  idea,
+  index,
+  selected,
+  onPress,
+}: {
+  testID: string;
+  accessibilityLabel: string;
+  idea: SparkIdea;
+  index: number;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const spring = usePressSpring({ scaleTo: 0.975, translateY: 1.5 });
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="radio"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ checked: selected }}
+      onPress={onPress}
+      onPressIn={spring.onPressIn}
+      onPressOut={spring.onPressOut}>
+      <StoryReveal delay={Math.min(index * 38, 220)} distance={8} duration={220}>
+        <MotionView style={[styles.ideaCard, selected && styles.ideaCardSelected, spring.animatedStyle]}>
+          <View style={styles.ideaTopRow}>
+            <ThemedText style={styles.ideaPrompt}>
+              {idea.prompt}
+            </ThemedText>
+            <View
+              style={[styles.radio, selected && styles.radioSelected]}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants">
+              {selected && (
+                <SelectionPop>
+                  <View style={styles.radioDot} />
+                </SelectionPop>
+              )}
+            </View>
+          </View>
+          <View style={styles.talkingPoints}>
+            {idea.talkingPoints.map((point, pointIndex) => (
+              <ThemedText key={`${idea.id}-point-${pointIndex}`} type="small" style={styles.talkingPointText}>
+                {`• ${point}`}
+              </ThemedText>
+            ))}
+          </View>
+        </MotionView>
+      </StoryReveal>
+    </Pressable>
   );
 }
 

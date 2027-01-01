@@ -605,7 +605,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
           </View>
         )}
         {captureActive && (
-          <View style={styles.recordingStatusRow}>
+          <StoryReveal distance={-6} duration={200} style={styles.recordingStatusRow}>
             <View style={styles.recordingStatusLeft}>
               <BreathingHalo
                 active={!paused}
@@ -624,7 +624,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
                 {formatTime(remainingSeconds)} left
               </ThemedText>
             </View>
-          </View>
+          </StoryReveal>
         )}
         {!!storageNote && <ThemedText style={styles.storageNote}>{storageNote}</ThemedText>}
         <View style={[styles.preview, { height: previewHeight }]}>
@@ -650,20 +650,20 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
           )}
           {countdown !== null && (
             <View style={styles.countdownOverlay} pointerEvents="none" accessibilityLiveRegion="assertive">
-              <CountdownPop key={countdown}>
+              <CountdownPop key={countdown} ringColor={Palette.leaf}>
                 <ThemedText type="title" testID="recording-countdown" style={styles.countdownText}>{countdown}</ThemedText>
               </CountdownPop>
             </View>
           )}
           {captureActive && (!!timeWarning || lastSegment) && (
-            <View style={styles.hudNoticePill} pointerEvents="none">
+            <StoryReveal distance={6} duration={200} style={styles.hudNoticePill}>
               {!!timeWarning && <ThemedText style={styles.hudWarning}>{timeWarning}</ThemedText>}
               {lastSegment && (
                 <ThemedText style={styles.hudNoticeText}>{toggleRecordingAsyncAvailable
                   ? 'You can keep recording, but you can’t switch cameras again for this Story.'
                   : 'You can keep recording, but you can’t pause or switch cameras again for this Story.'}</ThemedText>
               )}
-            </View>
+            </StoryReveal>
           )}
         </View>
         {showSetup && (
@@ -777,7 +777,7 @@ function RecordControlTile({
   disabled: boolean;
   onPress: () => void;
 }) {
-  const spring = usePressSpring({ scaleTo: 0.96, translateY: 1, disabled });
+  const spring = usePressSpring({ scaleTo: 0.94, translateY: 1.5, disabled });
   const isStop = tone === 'stop';
   return (
     <Pressable
@@ -857,6 +857,7 @@ const styles = StyleSheet.create({
     padding: SpacingScale.md + 2,
     backgroundColor: Palette.sageSoft,
     borderRadius: Radii.lg,
+    borderCurve: 'continuous',
   },
   tipNotice: {
     gap: SpacingScale.xs,
@@ -865,6 +866,7 @@ const styles = StyleSheet.create({
     borderLeftWidth: 3,
     borderLeftColor: Palette.rose,
     borderRadius: 13,
+    borderCurve: 'continuous',
     marginTop: SpacingScale.xs,
   },
   preview: {
@@ -873,6 +875,7 @@ const styles = StyleSheet.create({
     position: 'relative',
     overflow: 'hidden',
     borderRadius: Radii.viewfinder,
+    borderCurve: 'continuous',
     borderWidth: 1,
     borderColor: Palette.hairline,
     backgroundColor: '#DED1BB',
@@ -923,6 +926,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 68,
     borderRadius: Radii.md,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,

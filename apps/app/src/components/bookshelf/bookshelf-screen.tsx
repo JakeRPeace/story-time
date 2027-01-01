@@ -16,9 +16,9 @@ import { StoryTimeView } from '@/components/bookshelf/story-time-view';
 import { clearAutoplayRequest } from '@/components/player/autoplay-intent';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { StoryReveal } from '@/components/ui/motion';
+import { SegmentedThumb, StoryReveal } from '@/components/ui/motion';
 import { PaperWash } from '@/components/ui/paper-wash';
-import { BookshelfMaxWidth, FontStyle, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
+import { BookshelfMaxWidth, FontStyle, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
@@ -327,7 +327,7 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
                 paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom),
               },
             ]}>
-            <View style={[styles.content, styles.storyTimeContent]}>
+            <StoryReveal key="story-time" distance={8} scaleFrom={0.985} duration={240} style={[styles.content, styles.storyTimeContent]}>
               <StoryTimeView
                 bookshelfId={bookshelf.id}
                 childName={bookshelf.childName}
@@ -335,7 +335,7 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
                 newStoryIds={newStoryIds}
                 onExit={() => setStoryTime(false)}
               />
-            </View>
+            </StoryReveal>
           </ScrollView>
         </SafeAreaView>
       </ThemedView>
@@ -449,12 +449,21 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
               <>
                 {canUseStoryTime && (
                   <View style={styles.modeSwitch} accessibilityRole="tablist">
+                    <SegmentedThumb
+                      activeIndex={storyTimeActive ? 1 : 0}
+                      count={2}
+                      inset={4}
+                      style={styles.modeThumb}
+                    />
                     <Pressable
                       testID="bookshelf-mode-adult"
                       accessibilityRole="tab"
                       accessibilityState={{ selected: !storyTimeActive }}
-                      onPress={() => setStoryTime(false)}
-                      style={[styles.modeOption, !storyTimeActive && styles.modeOptionSelected]}>
+                      onPress={() => {
+                        hapticLightImpact();
+                        setStoryTime(false);
+                      }}
+                      style={styles.modeOption}>
                       <ThemedText type="smallBold" maxFontSizeMultiplier={1.35} style={[styles.modeOptionText, !storyTimeActive && styles.modeOptionTextSelected]}>
                         Adult View
                       </ThemedText>
@@ -463,8 +472,11 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
                       testID="bookshelf-mode-story-time"
                       accessibilityRole="tab"
                       accessibilityState={{ selected: storyTimeActive }}
-                      onPress={() => setStoryTime(true)}
-                      style={[styles.modeOption, storyTimeActive && styles.modeOptionSelected]}>
+                      onPress={() => {
+                        hapticLightImpact();
+                        setStoryTime(true);
+                      }}
+                      style={styles.modeOption}>
                       <ThemedText type="smallBold" maxFontSizeMultiplier={1.35} style={[styles.modeOptionText, storyTimeActive && styles.modeOptionTextSelected]}>
                         Story Time
                       </ThemedText>
@@ -639,7 +651,7 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
                 ) : (
                   <View style={styles.list}>
                     {stories.map((story, index) => (
-                      <StoryReveal key={story.id} delay={Math.min(index * 45, 225)} distance={8} duration={300}>
+                      <StoryReveal key={story.id} delay={Math.min(index * 38, 260)} distance={8} duration={240}>
                         <StoryCard
                           story={story}
                           bookshelfId={bookshelf.id}
@@ -701,7 +713,13 @@ const styles = StyleSheet.create({
     gap: 4,
     padding: 4,
     borderRadius: 12,
+    borderCurve: 'continuous',
     backgroundColor: Palette.meadowTint,
+    position: 'relative',
+  },
+  modeThumb: {
+    backgroundColor: Palette.card,
+    ...Shadows?.vellumButton,
   },
   modeOption: {
     flex: 1,
@@ -710,9 +728,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: SpacingScale.md,
     borderRadius: 9,
-  },
-  modeOptionSelected: {
-    backgroundColor: Palette.card,
+    borderCurve: 'continuous',
   },
   modeOptionText: {
     ...FontStyle.bodyMedium,

@@ -316,6 +316,7 @@ export const Tactile = {
     borderWidth: 1,
     borderColor: Palette.hairline,
     borderRadius: 15,
+    borderCurve: 'continuous',
     ...Shadows.card,
   } satisfies ViewStyle,
   insetField: {
@@ -325,6 +326,7 @@ export const Tactile = {
     borderWidth: 1,
     borderColor: Palette.insetTopBorder,
     borderRadius: 10,
+    borderCurve: 'continuous',
     backgroundColor: Palette.linenInset,
   } satisfies ViewStyle,
   primaryButtonSurface: {

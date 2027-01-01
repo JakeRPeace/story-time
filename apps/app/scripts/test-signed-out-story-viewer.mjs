@@ -78,7 +78,11 @@ const { resolveStoryViewer } = loadTsModule('@/auth/story-viewer');
         '@/components/bookshelf/story-card': { StoryCard: 'StoryCard' },
         '@/components/bookshelf/story-time-view': { StoryTimeView: 'StoryTimeView' },
         '@/components/parent-setup/profile-setup-card': { ProfileSetupCard: 'ProfileSetupCard' },
-        '@/components/ui/motion': { StoryReveal: 'StoryReveal' },
+        '@/components/ui/motion': {
+          MotionTokens: { durationBase: 240, durationEmphasis: 280, durationFast: 150, staggerCap: 260, staggerStep: 38 },
+          SegmentedThumb: 'SegmentedThumb',
+          StoryReveal: 'StoryReveal',
+        },
         '@/components/ui/paper-wash': { PaperWash: 'PaperWash' },
         '@/data/reader-invitation-repository': { readerInvitationRepository: { listReaders: async () => [] } },
         '@/data/story-seen-state': { EMPTY_SEEN_STORIES: {}, getCachedSeenStoryIds: () => ({}), getCachedSeenWatermark: () => undefined, isStoryNewForViewer: () => false, loadSeenStoryIds: async () => ({}) },

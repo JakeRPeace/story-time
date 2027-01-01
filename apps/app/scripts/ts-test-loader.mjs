@@ -61,8 +61,39 @@ export const DEFAULT_STUBS = {
   },
   'react/jsx-runtime': DEFAULT_JSX_RUNTIME,
   'react-native': {
+    AccessibilityInfo: {
+      isReduceMotionEnabled: () => Promise.resolve(false),
+      addEventListener: () => ({ remove() {} }),
+    },
+    Animated: {
+      Value: class StubAnimatedValue {
+        constructor(initial) {
+          this.value = initial;
+        }
+        setValue(next) {
+          this.value = next;
+        }
+        interpolate() {
+          return 0;
+        }
+      },
+      View: 'AnimatedView',
+      timing: () => ({ start(cb) { cb?.({ finished: true }); }, stop() {} }),
+      spring: () => ({ start(cb) { cb?.({ finished: true }); }, stop() {} }),
+      parallel: () => ({ start(cb) { cb?.({ finished: true }); }, stop() {} }),
+      sequence: () => ({ start(cb) { cb?.({ finished: true }); }, stop() {} }),
+      loop: () => ({ start() {}, stop() {} }),
+    },
     AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     BackHandler: { addEventListener: () => ({ remove() {} }) },
+    Easing: {
+      bezier: () => (t) => t,
+      cubic: (t) => t,
+      inOut: (fn) => fn,
+      linear: (t) => t,
+      out: (fn) => fn,
+      sin: (t) => t,
+    },
     KeyboardAvoidingView: 'KeyboardAvoidingView',
     Platform: { OS: 'web', select: (spec) => spec.web ?? spec.default },
     Pressable: 'Pressable',

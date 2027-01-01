@@ -41,8 +41,8 @@ export function LinenButton({
   const isQuiet = variant === 'quiet' || variant === 'destructiveQuiet';
   const isPrimary = variant === 'primary';
   const spring = usePressSpring({
-    scaleTo: isQuiet ? 0.985 : 0.978,
-    translateY: isQuiet ? 0.75 : 1.5,
+    scaleTo: isQuiet ? 0.98 : 0.97,
+    translateY: isQuiet ? 0.5 : 1.5,
     disabled: Boolean(disabled),
   });
   const face = isPrimary
@@ -160,6 +160,7 @@ const styles = StyleSheet.create({
     paddingVertical: SpacingScale.md,
     paddingHorizontal: SpacingScale.xl - 4,
     borderRadius: Radii.md,
+    borderCurve: 'continuous',
     position: 'relative',
   },
   solidHeight: {

@@ -4,13 +4,12 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ReaderAvatar, StoryCover } from '@/components/bookshelf/story-card';
 import { ThemedText } from '@/components/themed-text';
-import { MotionView, StoryReveal, usePressSpring, useReducedMotion } from '@/components/ui/motion';
+import { HoldProgressFill, MotionTokens, MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import type { StorySummary } from '@/data/story-repository';
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
 
 const HOLD_EXIT_MS = 2000;
-const HOLD_TICK_MS = 50;
 const HINT_DURATION_MS = 2200;
 
 /**
@@ -34,22 +33,22 @@ export function StoryTimeView({
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <StoryReveal distance={8} duration={MotionTokens.durationBase} style={styles.header}>
         <ThemedText type="title" accessibilityRole="header" style={styles.heading}>
           {heading}
         </ThemedText>
         <ThemedText type="tagline" style={styles.subtitle}>
           Tap a Story to watch &amp; listen
         </ThemedText>
-      </View>
+      </StoryReveal>
 
       <View style={styles.grid}>
         {stories.map((story, index) => (
           <StoryReveal
             key={story.id}
-            delay={Math.min(index * 45, 225)}
+            delay={Math.min(index * MotionTokens.staggerStep, MotionTokens.staggerCap)}
             distance={8}
-            duration={300}
+            duration={MotionTokens.durationBase}
             style={styles.gridCell}>
             <StoryTimeCard
               story={story}
@@ -76,7 +75,7 @@ function StoryTimeCard({
   bookshelfId: string;
   isNew: boolean;
 }) {
-  const spring = usePressSpring({ scaleTo: 0.96, translateY: 2 });
+  const spring = usePressSpring({ scaleTo: 0.965, translateY: 1.5 });
   const a11yLabel = [
     story.title,
     `read by ${story.readerName}`,
@@ -124,29 +123,22 @@ function StoryTimeCard({
 }
 
 function HoldToExitButton({ onExit }: { onExit: () => void }) {
-  const reducedMotion = useReducedMotion();
   const [holding, setHolding] = useState(false);
-  const [progress, setProgress] = useState(0);
   const [showHint, setShowHint] = useState(false);
+  const holdSpring = usePressSpring({ scaleTo: 0.965, translateY: 1 });
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const progressTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const startedAtRef = useRef(0);
   const holdingRef = useRef(false);
 
-  function clearHoldTimers() {
+  function clearHoldTimer() {
     if (holdTimerRef.current) {
       clearTimeout(holdTimerRef.current);
       holdTimerRef.current = null;
     }
-    if (progressTimerRef.current) {
-      clearInterval(progressTimerRef.current);
-      progressTimerRef.current = null;
-    }
   }
 
   useEffect(() => () => {
-    clearHoldTimers();
+    clearHoldTimer();
     if (hintTimerRef.current) {
       clearTimeout(hintTimerRef.current);
       hintTimerRef.current = null;
@@ -162,22 +154,14 @@ function HoldToExitButton({ onExit }: { onExit: () => void }) {
     }
     setShowHint(false);
     setHolding(true);
-    setProgress(0);
-    startedAtRef.current = Date.now();
+    holdSpring.onPressIn();
     hapticLightImpact();
 
-    if (!reducedMotion) {
-      progressTimerRef.current = setInterval(() => {
-        const elapsed = Date.now() - startedAtRef.current;
-        setProgress(Math.min(1, Math.max(0, elapsed / HOLD_EXIT_MS)));
-      }, HOLD_TICK_MS);
-    }
-
     holdTimerRef.current = setTimeout(() => {
-      clearHoldTimers();
+      clearHoldTimer();
       holdingRef.current = false;
       setHolding(false);
-      setProgress(0);
+      holdSpring.onPressOut();
       hapticSuccess();
       onExit();
     }, HOLD_EXIT_MS);
@@ -185,10 +169,10 @@ function HoldToExitButton({ onExit }: { onExit: () => void }) {
 
   function cancelHold() {
     if (!holdingRef.current) return;
-    clearHoldTimers();
+    clearHoldTimer();
     holdingRef.current = false;
     setHolding(false);
-    setProgress(0);
+    holdSpring.onPressOut();
     setShowHint(true);
     if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
     hintTimerRef.current = setTimeout(() => {
@@ -204,10 +188,10 @@ function HoldToExitButton({ onExit }: { onExit: () => void }) {
       : 'Hold 2s to exit Story Time';
 
   const exitImmediately = () => {
-    clearHoldTimers();
+    clearHoldTimer();
     holdingRef.current = false;
     setHolding(false);
-    setProgress(0);
+    holdSpring.onPressOut();
     hapticSuccess();
     onExit();
   };
@@ -235,23 +219,23 @@ function HoldToExitButton({ onExit }: { onExit: () => void }) {
       onPressIn={startHold}
       onPressOut={cancelHold}
       {...(webKeyProps as object)}
-      style={styles.lockPill}>
-      <View
-        pointerEvents="none"
-        style={[
-          styles.lockProgress,
-          { width: holding && reducedMotion ? '100%' : `${Math.round(progress * 100)}%` },
-        ]}
-      />
-      <View style={styles.lockContent} pointerEvents="none">
-        <View style={styles.padlock} accessible={false}>
-          <View style={styles.padlockShackle} />
-          <View style={styles.padlockBody} />
+      style={styles.lockTarget}>
+      <MotionView style={[styles.lockPill, holdSpring.animatedStyle]}>
+        <HoldProgressFill
+          active={holding}
+          durationMs={HOLD_EXIT_MS}
+          color="rgba(189, 155, 125, 0.36)"
+        />
+        <View style={styles.lockContent} pointerEvents="none">
+          <View style={styles.padlock} accessible={false}>
+            <View style={styles.padlockShackle} />
+            <View style={styles.padlockBody} />
+          </View>
+          <ThemedText type="smallBold" maxFontSizeMultiplier={1.35} style={styles.lockText}>
+            {label}
+          </ThemedText>
         </View>
-        <ThemedText type="smallBold" maxFontSizeMultiplier={1.35} style={styles.lockText}>
-          {label}
-        </ThemedText>
-      </View>
+      </MotionView>
     </Pressable>
   );
 }
@@ -300,6 +284,7 @@ const styles = StyleSheet.create({
     paddingVertical: SpacingScale.md + 2,
     paddingHorizontal: SpacingScale.sm + 2,
     borderRadius: Radii.xl,
+    borderCurve: 'continuous',
     backgroundColor: 'rgba(249, 245, 236, 0.08)',
     borderWidth: 1,
     borderColor: 'rgba(189, 155, 125, 0.35)',
@@ -361,6 +346,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: SpacingScale.lg,
   },
+  lockTarget: {
+    maxWidth: '100%',
+  },
   lockPill: {
     minHeight: 48,
     minWidth: 220,
@@ -375,13 +363,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: SpacingScale.lg,
     paddingVertical: SpacingScale.sm,
     position: 'relative',
-  },
-  lockProgress: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(189, 155, 125, 0.34)',
   },
   lockContent: {
     flexDirection: 'row',
