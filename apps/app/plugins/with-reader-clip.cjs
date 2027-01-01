@@ -134,7 +134,9 @@ module.exports = function withReaderClip(config) {
                 targetName: name,
                 bundleIdentifier: bundleId,
                 entitlements: {
-                  'com.apple.developer.on-demand-install-capable': true,
+                  // EAS detects App Clips from parent-application-identifiers; passing
+                  // on-demand-install-capable here makes eas-cli patch invalid capability
+                  // ONDEMANDINSTALL_EXTENSIONS (native ReaderClip.entitlements keeps it).
                   'com.apple.developer.parent-application-identifiers': [
                     '$(AppIdentifierPrefix)' + config.ios.bundleIdentifier,
                   ],

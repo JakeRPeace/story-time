@@ -48,7 +48,7 @@ async function verify() {
     assert.equal(extensions?.length, 1);
     assert.equal(extensions[0].targetName, 'ReaderClip');
     assert.equal(extensions[0].bundleIdentifier, bundleIdentifier + '.ReaderClip');
-    assert.equal(extensions[0].entitlements['com.apple.developer.on-demand-install-capable'], true);
+    assert.equal('com.apple.developer.on-demand-install-capable' in extensions[0].entitlements, false);
     assert.deepEqual(extensions[0].entitlements['com.apple.developer.parent-application-identifiers'],
       ['$(AppIdentifierPrefix)' + bundleIdentifier]);
     assert.deepEqual(extensions[0].entitlements['com.apple.developer.associated-domains'],
