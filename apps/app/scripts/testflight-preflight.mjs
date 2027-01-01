@@ -1,7 +1,25 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { mergedTestflightUpdateEnv, readTestflightProfileEnv } from './publish-testflight-ota.mjs';
+
+// A higher checked-in release version starts a new series. Missing build
+// history must not silently reset the version on an existing TestFlight app.
+export function nextTestflightVersion(previous, configured) {
+  function parse(version) {
+    if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) {
+      throw new Error('Expected a three-part TestFlight version');
+    }
+    return version.split('.').map(Number);
+  }
+  const last = parse(previous);
+  const base = parse(configured);
+  for (let i = 0; i < last.length; i++) {
+    if (base[i] > last[i]) return configured;
+    if (base[i] < last[i]) break;
+  }
+  return [last[0], last[1], last[2] + 1].join('.');
+}
 
 // Runs after checkout, before dependencies are installed. Never copy worker
 // credentials into set-env. Only the committed public profile switches belong there.
@@ -40,4 +58,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   prepareTestflight(process.argv[2], process.env, easText, (name, value) => {
     execFileSync('set-env', [name, value], { stdio: 'inherit' });
   });
+  if (process.argv[2] === 'build') {
+    // Only change the disposable workflow checkout, before EAS resolves app.config.ts.
+    const file = new URL('../app.json', import.meta.url);
+    const app = JSON.parse(readFileSync(file, 'utf8'));
+    app.expo.version = nextTestflightVersion(process.env.PREVIOUS_TESTFLIGHT_VERSION, app.expo.version);
+    writeFileSync(file, JSON.stringify(app, null, 2) + '\n');
+    console.log('TestFlight app version', app.expo.version);
+  }
 }

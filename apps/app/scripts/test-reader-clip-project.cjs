@@ -39,7 +39,7 @@ async function verify() {
     const template = join(projectRoot, 'node_modules/expo/template.tgz');
     writeFileSync(join(ios, pbx), execFileSync('tar', ['xOf', template, 'package/ios/' + pbx]));
     const config = withReaderClip({
-      version: '1.0.0', ios: { bundleIdentifier, buildNumber: '42', associatedDomains: ['applinks:story.peaces.lol'] },
+      version: '1.0.1', ios: { bundleIdentifier, buildNumber: '42', associatedDomains: ['applinks:story.peaces.lol'] },
     });
     assert.deepEqual(config.ios.associatedDomains, ['applinks:story.peaces.lol', 'appclips:story.peaces.lol']);
     assert.deepEqual(config.ios.entitlements['com.apple.developer.associated-appclip-app-identifiers'],
@@ -99,6 +99,7 @@ async function verify() {
       for (const [, { buildSettings: settings }] of configs) {
         assert.equal(unquote(settings.PRODUCT_BUNDLE_IDENTIFIER), bundleIdentifier + '.ReaderClip');
         assert.equal(settings.ASSETCATALOG_COMPILER_APPICON_NAME, 'AppIcon');
+        assert.equal(settings.MARKETING_VERSION, '1.0.1');
         assert.equal(String(settings.CURRENT_PROJECT_VERSION), '42');
         assert.equal(settings.CODE_SIGN_ENTITLEMENTS, 'ReaderClip/ReaderClip.entitlements');
         assert.equal(settings.INFOPLIST_FILE, 'ReaderClip/Info.plist');

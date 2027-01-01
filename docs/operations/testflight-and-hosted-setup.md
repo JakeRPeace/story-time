@@ -107,6 +107,7 @@ Smoke-test on `https://family-story-app.pages.dev`:
      EXPO_APPLE_TEAM_ID=T2TFJL5T26 pnpm dlx eas-cli credentials:configure-build --platform ios --profile testflight
      ```
    - Right after `ReaderClip` (`com.alipeace.familystory.ReaderClip`) is registered, regenerate the parent `Storytime` (`com.alipeace.familystory`) App Store provisioning profile via `pnpm dlx eas-cli credentials --platform ios` if it predates `ReaderClip`, so it includes `com.apple.developer.associated-appclip-app-identifiers`.
+   - The manual TestFlight workflow increments the patch version from the last successful iOS TestFlight build (for example, `1.0.0` to `1.0.1`) in the worker checkout only. Set a higher `expo.version` in `app.json` to start a new release series. Missing or malformed version history stops the build. EAS increments the build number separately. Direct `eas build` calls and OTAs bypass the patch increment.
    - `apps/app/.eas/workflows/testflight.yml` passes `EXPO_APPLE_TEAM_ID: T2TFJL5T26` to both `build_ios` and `submit_ios` so non-interactive builds and submissions authenticate with the stored EAS App Store Connect API key without prompting.
    ```bash
    cd apps/app

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { prepareTestflight } from './testflight-preflight.mjs';
+import { nextTestflightVersion, prepareTestflight } from './testflight-preflight.mjs';
 
 import {
   injectedEnvNames,
@@ -40,6 +40,14 @@ assert.throws(() => prepareTestflight('update', { ...worker, EAS_BUILD_PROFILE: 
 const testflightWorkflow = readFileSync(path.join(appRoot, '.eas/workflows/testflight.yml'), 'utf8');
 assert.match(testflightWorkflow, /^\s*workflow_dispatch:/m, 'testflight.yml stays manual-only');
 assert.doesNotMatch(testflightWorkflow, /^\s*push:/m, 'testflight.yml must not trigger on push');
+assert.match(testflightWorkflow, /PREVIOUS_TESTFLIGHT_VERSION: \$\{\{ needs\.previous_ios\.outputs\.app_version \}\}/);
+assert.equal(nextTestflightVersion('1.0.0', '1.0.0'), '1.0.1');
+assert.equal(nextTestflightVersion('1.0.9', '1.0.0'), '1.0.10');
+assert.equal(nextTestflightVersion('1.0.9', '1.1.0'), '1.1.0');
+assert.equal(nextTestflightVersion('1.10.0', '1.9.9'), '1.10.1');
+for (const invalid of [undefined, '', '1.0', '1.0.beta']) {
+  assert.throws(() => nextTestflightVersion(invalid, '1.0.0'), /three-part/);
+}
 const teamIdMatches = testflightWorkflow.match(new RegExp(`EXPO_APPLE_TEAM_ID:\\s*${submitTeamId}\\b`, 'g')) ?? [];
 assert.equal(teamIdMatches.length, 2, 'testflight.yml passes EXPO_APPLE_TEAM_ID to both build_ios and submit_ios');
 const manual = mergedTestflightUpdateEnv(fileProfile, worker);

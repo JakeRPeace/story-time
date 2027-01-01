@@ -10,9 +10,18 @@ concurrency:
   queue: max
 
 jobs:
+  previous_ios:
+    type: get-build
+    params:
+      platform: ios
+      profile: testflight
+      app_identifier: com.alipeace.familystory
+
   build_ios:
+    needs: [previous_ios]
     type: build
     env:
+      PREVIOUS_TESTFLIGHT_VERSION: ${{ needs.previous_ios.outputs.app_version }}
       EXPO_APPLE_TEAM_ID: T2TFJL5T26
     params:
       platform: ios
