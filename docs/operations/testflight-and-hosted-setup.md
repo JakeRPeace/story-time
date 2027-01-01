@@ -101,6 +101,13 @@ Smoke-test on `https://family-story-app.pages.dev`:
    - `EXPO_PUBLIC_MUX_UPLOAD` is set to `"on"` in `build.testflight` (while `build.production.env.FAMILY_STORY_HOSTED_GATE` stays `"closed"`). Make sure your Mux Pay-As-You-Go secrets and `MUX_TEST_MODE=off` are deployed on Supabase (`rpnvfmdaceodbcvysdra`) before recording multi-minute TestFlight Stories.
    - Jake accepted real Mux mode for TestFlight on 2026-12-07 (`MUX_TEST_MODE=off`) while A-05/A-08 are open, so production stays gated.
 4. **Build and submit to TestFlight:**
+   - Because `EXPO_PUBLIC_READER_CLIP=on` is enabled in `build.testflight`, run the one-time interactive credential bootstrap locally before running the non-interactive EAS workflow (`apps/app/.eas/workflows/testflight.yml`):
+     ```bash
+     cd apps/app
+     EXPO_APPLE_TEAM_ID=T2TFJL5T26 pnpm dlx eas-cli credentials:configure-build --platform ios --profile testflight
+     ```
+   - Right after `ReaderClip` (`com.alipeace.familystory.ReaderClip`) is registered, regenerate the parent `Storytime` (`com.alipeace.familystory`) App Store provisioning profile via `pnpm dlx eas-cli credentials --platform ios` if it predates `ReaderClip`, so it includes `com.apple.developer.associated-appclip-app-identifiers`.
+   - `apps/app/.eas/workflows/testflight.yml` passes `EXPO_APPLE_TEAM_ID: T2TFJL5T26` to both `build_ios` and `submit_ios` so non-interactive builds and submissions authenticate with the stored EAS App Store Connect API key without prompting.
    ```bash
    cd apps/app
    pnpm dlx eas-cli login

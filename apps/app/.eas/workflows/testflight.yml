@@ -12,6 +12,8 @@ concurrency:
 jobs:
   build_ios:
     type: build
+    env:
+      EXPO_APPLE_TEAM_ID: T2TFJL5T26
     params:
       platform: ios
       profile: testflight
@@ -22,6 +24,8 @@ jobs:
   submit_ios:
     type: submit
     needs: [build_ios]
+    env:
+      EXPO_APPLE_TEAM_ID: T2TFJL5T26
     params:
       build_id: ${{ needs.build_ios.outputs.build_id }}
       profile: testflight

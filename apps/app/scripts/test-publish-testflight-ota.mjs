@@ -16,20 +16,32 @@ import {
 const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const easText = readFileSync(path.join(appRoot, 'eas.json'), 'utf8');
 const profileEnv = readTestflightProfileEnv(easText);
-const fileProfile = JSON.parse(easText).build.testflight.env;
+const easConfig = JSON.parse(easText);
+const fileProfile = easConfig.build.testflight.env;
+const submitTeamId = easConfig.submit.testflight.ios.appleTeamId;
+assert.ok(typeof submitTeamId === 'string' && submitTeamId.trim().length > 0, 'submit.testflight.ios.appleTeamId is set');
 
 const worker = {
   EAS_BUILD_PROFILE: 'testflight',
   EXPO_PUBLIC_SUPABASE_URL: 'https://example.com',
   EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'synthetic',
 };
+const buildWorker = { ...worker, EXPO_APPLE_TEAM_ID: submitTeamId };
 const switches = {};
-prepareTestflight('build', worker, easText, () => assert.fail('build already gets profile env'));
+prepareTestflight('build', buildWorker, easText, () => assert.fail('build already gets profile env'));
 prepareTestflight('update', worker, easText, (name, value) => { switches[name] = value; });
 assert.deepEqual(switches, fileProfile);
 assert.throws(() => prepareTestflight('build', {}, easText), /EXPO_PUBLIC_SUPABASE_URL/);
+assert.throws(() => prepareTestflight('build', worker, easText), /EXPO_APPLE_TEAM_ID/);
+assert.throws(() => prepareTestflight('build', { ...worker, EXPO_APPLE_TEAM_ID: 'WRONGTEAM1' }, easText), /EXPO_APPLE_TEAM_ID/);
 assert.throws(() => prepareTestflight('update', { ...worker, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '' }, easText), /PUBLISHABLE_KEY/);
 assert.throws(() => prepareTestflight('update', { ...worker, EAS_BUILD_PROFILE: 'production' }, easText), /profile/);
+
+const testflightWorkflow = readFileSync(path.join(appRoot, '.eas/workflows/testflight.yml'), 'utf8');
+assert.match(testflightWorkflow, /^\s*workflow_dispatch:/m, 'testflight.yml stays manual-only');
+assert.doesNotMatch(testflightWorkflow, /^\s*push:/m, 'testflight.yml must not trigger on push');
+const teamIdMatches = testflightWorkflow.match(new RegExp(`EXPO_APPLE_TEAM_ID:\\s*${submitTeamId}\\b`, 'g')) ?? [];
+assert.equal(teamIdMatches.length, 2, 'testflight.yml passes EXPO_APPLE_TEAM_ID to both build_ios and submit_ios');
 const manual = mergedTestflightUpdateEnv(fileProfile, worker);
 assert.equal(manual.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY, undefined);
 assert.equal(manual.EXPO_PUBLIC_SUPABASE_URL, undefined);

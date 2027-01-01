@@ -7,14 +7,23 @@ import { mergedTestflightUpdateEnv, readTestflightProfileEnv } from './publish-t
 // credentials into set-env. Only the committed public profile switches belong there.
 export function prepareTestflight(job, worker, easText, setEnv) {
   if (job !== 'build' && job !== 'update') throw new Error('Expected build or update');
-  const profile = JSON.parse(easText).build.testflight;
+  const eas = JSON.parse(easText);
+  const profile = eas.build.testflight;
   if (profile.environment !== 'preview' || profile.channel !== 'testflight' || profile.distribution !== 'store') {
     throw new Error('Expected the TestFlight store profile on the preview environment and testflight channel');
   }
   for (const name of ['EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY']) {
     if (!worker[name]?.trim()) throw new Error(`Missing ${name} in the EAS preview environment`);
   }
-  if (job === 'build') return; // Build jobs already apply build.testflight.env.
+  if (job === 'build') {
+    const expectedTeamId = eas.submit?.testflight?.ios?.appleTeamId?.trim();
+    if (!expectedTeamId || worker.EXPO_APPLE_TEAM_ID?.trim() !== expectedTeamId) {
+      throw new Error(
+        `Missing or mismatched EXPO_APPLE_TEAM_ID for TestFlight build (expected ${expectedTeamId ?? 'submit.testflight.ios.appleTeamId'}; set it in apps/app/.eas/workflows/testflight.yml)`,
+      );
+    }
+    return; // Build jobs already apply build.testflight.env.
+  }
   if (worker.EAS_BUILD_PROFILE !== 'testflight') throw new Error('Expected the testflight update profile');
   const flags = readTestflightProfileEnv(easText);
   const resolved = mergedTestflightUpdateEnv(flags, {});
