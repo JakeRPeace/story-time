@@ -4,6 +4,7 @@ import { getSupabaseClient } from './supabase-client';
 import { supabaseStoriesSelected } from './hosted-preview';
 
 export type ReaderInvitationStatus = 'pending' | 'active' | 'expired' | 'declined' | 'removed';
+export type InvitedBookshelfRole = 'reader' | 'parent';
 
 export type ReaderInvitation = {
   id: string;
@@ -12,6 +13,7 @@ export type ReaderInvitation = {
   email: string;
   displayName?: string;
   status: ReaderInvitationStatus;
+  role?: InvitedBookshelfRole;
   bookshelfIds: string[];
   expiresAt?: string;
   storyCount?: number;
@@ -21,13 +23,17 @@ export type SendReaderInvitationInput = {
   email: string;
   displayName?: string;
   bookshelfIds: string[];
+  role?: InvitedBookshelfRole;
 };
 
 export interface ReaderInvitationRepository {
   readonly available: boolean;
   listForBookshelf(bookshelfId: string): Promise<ReaderInvitation[]>;
   send(input: SendReaderInvitationInput): Promise<void>;
-  createLink(bookshelfId: string): Promise<{ invitationId: string; inviteUrl: string; expiresAt?: string }>;
+  createLink(
+    bookshelfId: string,
+    options?: { role?: InvitedBookshelfRole },
+  ): Promise<{ invitationId: string; inviteUrl: string; expiresAt?: string }>;
   cancel(invitationId: string): Promise<void>;
   resend(invitationId: string): Promise<void>;
   removeReader(bookshelfId: string, readerId: string): Promise<void>;
@@ -46,6 +52,7 @@ type ServerReader = {
   email?: unknown;
   display_name?: unknown;
   status?: unknown;
+  role?: unknown;
   bookshelf_ids?: unknown;
   expires_at?: unknown;
   story_count?: unknown;
@@ -84,6 +91,7 @@ function mapReader(value: ServerReader): ReaderInvitation {
     email: value.email,
     ...(typeof value.display_name === 'string' && value.display_name ? { displayName: value.display_name } : {}),
     status: status as ReaderInvitationStatus,
+    ...(value.role === 'parent' || value.role === 'reader' ? { role: value.role } : {}),
     bookshelfIds: value.bookshelf_ids as string[],
     ...(typeof value.story_count === 'number' || (typeof value.story_count === 'string' && /^\d+$/.test(value.story_count))
       ? { storyCount: Number(value.story_count) }
@@ -103,12 +111,18 @@ export const readerInvitationRepository: ReaderInvitationRepository = {
     return response.readers.map((value) => mapReader(value as ServerReader));
   },
   async send(input) {
-    await invoke({ action: 'send', ...input });
+    const { role, ...rest } = input;
+    await invoke({
+      action: 'send',
+      ...rest,
+      ...(role === 'parent' ? { role: 'parent' } : {}),
+    });
   },
-  async createLink(bookshelfId) {
+  async createLink(bookshelfId, options) {
     const response = await invoke<{ invitationId?: unknown; inviteUrl?: unknown; expiresAt?: unknown }>({
       action: 'create_link',
       bookshelfId,
+      ...(options?.role === 'parent' ? { role: 'parent' } : {}),
     });
     if (typeof response.invitationId !== 'string' || typeof response.inviteUrl !== 'string' || !response.inviteUrl.includes('#token=')) {
       throw new ReaderInvitationsUnavailableError('The invite link could not be created. No access changed.');

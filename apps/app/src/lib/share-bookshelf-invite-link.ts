@@ -4,7 +4,7 @@ import { Platform, Share } from 'react-native';
 import { APP_NAME } from '@/constants/brand';
 import { reportClientFailure } from '@/data/client-failure-reporting';
 import { withNativeDialog } from '@/data/native-dialog-state';
-import { readerInvitationRepository } from '@/data/reader-invitation-repository';
+import { readerInvitationRepository, type InvitedBookshelfRole } from '@/data/reader-invitation-repository';
 import { presentInviteLink, type InviteShareOutcome } from '@/lib/present-invite-link';
 
 type InviteShareModule = { share(message: string): Promise<'shared' | 'copied' | 'dismissed'> };
@@ -17,9 +17,15 @@ export type ShareBookshelfInviteLinkResult = {
 };
 
 /** Create a one-time invite link, open the platform share sheet, and cancel if dismissed. */
-export async function shareBookshelfInviteLink(bookshelfId: string): Promise<ShareBookshelfInviteLinkResult> {
-  const created = await readerInvitationRepository.createLink(bookshelfId);
-  const text = `You’re invited to add Stories in ${APP_NAME}.`;
+export async function shareBookshelfInviteLink(
+  bookshelfId: string,
+  options?: { role?: InvitedBookshelfRole },
+): Promise<ShareBookshelfInviteLinkResult> {
+  const isCoParent = options?.role === 'parent';
+  const created = await readerInvitationRepository.createLink(bookshelfId, options);
+  const text = isCoParent
+    ? `You’re invited to co-parent in ${APP_NAME}.`
+    : `You’re invited to add Stories in ${APP_NAME}.`;
   const webShare = Platform.OS === 'web' && typeof navigator !== 'undefined' && typeof navigator.share === 'function'
     ? (payload: { title: string; text: string; url: string }) => navigator.share(payload).then(() => undefined)
     : undefined;

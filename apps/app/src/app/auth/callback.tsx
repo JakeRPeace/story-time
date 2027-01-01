@@ -105,7 +105,9 @@ export default function AuthCallbackScreen() {
   const [declineConfirmation, setDeclineConfirmation] = useState(false);
   const [acceptedBookshelfId, setAcceptedBookshelfId] = useState<string>();
   const [acceptedChildName, setAcceptedChildName] = useState<string>();
+  const [acceptedRole, setAcceptedRole] = useState<'reader' | 'parent' | undefined>();
   const [invitationDeliveryMode, setInvitationDeliveryMode] = useState<'link' | 'email' | undefined>();
+  const [invitationRole, setInvitationRole] = useState<'reader' | 'parent' | undefined>();
   const boundAutoAcceptTokenRef = useRef<string | undefined>(undefined);
   const readyNavigationRef = useRef(false);
   const status = exchangeStatus;
@@ -121,6 +123,7 @@ export default function AuthCallbackScreen() {
     invitationTokenRef.current = undefined;
     setInvitationToken(undefined);
     setInvitationDeliveryMode(undefined);
+    setInvitationRole(undefined);
     setAcceptAfterVerification(false);
     setDeclineConfirmation(false);
     clearCapturedWebInvitationToken(latestWebCaptureSequenceRef.current);
@@ -141,10 +144,12 @@ export default function AuthCallbackScreen() {
     clearCapturedWebInvitationToken(latestWebCaptureSequenceRef.current);
     setInvitationToken(undefined);
     setInvitationDeliveryMode(undefined);
+    setInvitationRole(undefined);
     setSignedInEmail(undefined);
     setAcceptAfterVerification(false);
     setAcceptedBookshelfId(undefined);
     setAcceptedChildName(undefined);
+    setAcceptedRole(undefined);
     setDeclineConfirmation(false);
     setExchangeStatus('error');
   }), []);
@@ -256,7 +261,7 @@ export default function AuthCallbackScreen() {
         ]);
         if (!active || epoch !== getPendingInvitationEpoch()) return;
         if (preview && !preview.error && preview.data && typeof preview.data === 'object') {
-          const previewBody = preview.data as { valid?: unknown; deliveryMode?: unknown; unavailable?: unknown };
+          const previewBody = preview.data as { valid?: unknown; deliveryMode?: unknown; invitedRole?: unknown; unavailable?: unknown };
           if (previewBody.valid === false && previewBody.unavailable !== true) {
             clearActiveInvitationMemory();
             await clearStoredPendingInvitation();
@@ -269,6 +274,9 @@ export default function AuthCallbackScreen() {
           }
           if (previewBody.deliveryMode === 'link' || previewBody.deliveryMode === 'email') {
             setInvitationDeliveryMode(previewBody.deliveryMode);
+          }
+          if (previewBody.invitedRole === 'parent' || previewBody.invitedRole === 'reader') {
+            setInvitationRole(previewBody.invitedRole);
           }
         }
         if (error) throw new Error();
@@ -480,6 +488,7 @@ export default function AuthCallbackScreen() {
         throw error;
       }
       const acceptedToken = invitationToken;
+      const acceptedRoleValue = data?.invitedRole === 'parent' ? 'parent' : invitationRole === 'parent' ? 'parent' : 'reader';
       await clearPendingInvitationForResult('accepted');
       clearActiveInvitationMemory();
       void acknowledgeAppClipInvitation(acceptedToken);
@@ -487,6 +496,7 @@ export default function AuthCallbackScreen() {
       setAcceptedBookshelfId(typeof data?.bookshelfId === 'string' && data.bookshelfId.trim() ? data.bookshelfId : undefined);
       const childName = typeof data?.childName === 'string' ? data.childName.trim() : '';
       setAcceptedChildName(childName && childName.length <= 60 ? childName : undefined);
+      setAcceptedRole(acceptedRoleValue);
       try { await refresh(); } catch { /* Proceed to ready state even if refresh fails transiently. */ }
       if (epoch !== getPendingInvitationEpoch()) return;
       setExchangeStatus('invitation-ready');
@@ -602,10 +612,12 @@ export default function AuthCallbackScreen() {
           ]}>
           <ThemedView type="backgroundElement" style={styles.card}>
         {status === 'invitation-confirm' ? (
-          <ThemedText testID="callback-invited-title" type="title" accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>{"You’ve been invited to be a Reader! ❤️"}</ThemedText>
+          <ThemedText testID="callback-invited-title" type="title" accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>{invitationRole === 'parent' ? "You’ve been invited to co-parent! ❤️" : "You’ve been invited to be a Reader! ❤️"}</ThemedText>
         ) : status === 'invitation-ready' ? (
           <ThemedText testID="callback-ready-title" type="title" accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>
-            {acceptedChildName ? `You’re ready to read to ${acceptedChildName}! ❤️` : "You’re ready to read! ❤️"}
+            {acceptedRole === 'parent'
+              ? (acceptedChildName ? `You’re ready to co-parent ${acceptedChildName}’s Bookshelf! ❤️` : "You’re ready to co-parent! ❤️")
+              : acceptedChildName ? `You’re ready to read to ${acceptedChildName}! ❤️` : "You’re ready to read! ❤️"}
           </ThemedText>
         ) : <ThemedText type="title" accessibilityRole="header" style={styles.title}>Finishing sign-in</ThemedText>}
         {status === 'loading' ? (
@@ -617,7 +629,9 @@ export default function AuthCallbackScreen() {
             : status === 'complete'
               ? 'You’re signed in. Opening your Bookshelf…'
               : status === 'invitation-confirm'
-                ? 'Please confirm that you want to accept this Reader invitation. You will get access to this Bookshelf after you accept.'
+                ? invitationRole === 'parent'
+                  ? 'Please confirm that you want to accept this Co-Parent invitation. You’ll be able to view all Stories, record, manage Readers, and edit child settings on this Bookshelf.'
+                  : 'Please confirm that you want to accept this Reader invitation. You will get access to this Bookshelf after you accept.'
                 : status === 'expired-invitation'
                   ? invitationDeliveryMode === 'link'
                     ? 'This invite link expired or is no longer available. Ask the Parent to share a new invite link.'

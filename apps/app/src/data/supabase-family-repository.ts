@@ -41,7 +41,7 @@ export const supabaseFamilyRepository: FamilyRepository = {
 
   async listOwnedBookshelves(userId) {
     const shelves = await supabaseStoryRepository.listBookshelves({ id: userId, role: 'parent' });
-    return shelves.filter((shelf) => shelf.ownerId === userId);
+    return shelves.filter((shelf) => shelf.ownerId === userId || shelf.viewerRole === 'parent');
   },
 
   async createChildBookshelf(input) {
@@ -146,7 +146,7 @@ export const supabaseFamilyRepository: FamilyRepository = {
 
   async listReusableStories(userId, sourceBookshelfId) {
     const shelves = await supabaseStoryRepository.listBookshelves({ id: userId, role: 'parent' });
-    if (!shelves.some((shelf) => shelf.id === sourceBookshelfId && shelf.ownerId === userId)) {
+    if (!shelves.some((shelf) => shelf.id === sourceBookshelfId && (shelf.ownerId === userId || shelf.viewerRole === 'parent'))) {
       throw new Error('These Stories are not available to add');
     }
     return supabaseStoryRepository.listStories(sourceBookshelfId, { id: userId, role: 'parent' });

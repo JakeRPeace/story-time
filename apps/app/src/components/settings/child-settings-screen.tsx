@@ -21,7 +21,7 @@ import { BookshelfMaxWidth, FontFamily, FontStyle, Palette, SpacingScale, Tactil
 import { familyRepository, invalidateLibraryRemoteCache, useAppStories } from '@/data';
 import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
 import { clearChildPhoto, clearChildPhotoUrlCache, uploadChildPhoto } from '@/data/child-photo-storage';
-import { readerInvitationRepository, type ReaderInvitation } from '@/data/reader-invitation-repository';
+import { readerInvitationRepository, type InvitedBookshelfRole, type ReaderInvitation } from '@/data/reader-invitation-repository';
 import type { FamilyAvatarKey } from '@/domain/family-setup';
 import { isValidFamilyName, normalizeFamilyName } from '@/domain/family-setup';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
@@ -36,7 +36,10 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
   const shelf = viewer ? repository.getBookshelf(bookshelfId, viewer) : undefined;
   const hosted = provider === 'supabase';
   const readersEnabled = isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS);
-  const canManageShelf = resolveBookshelfCapabilities(shelf, viewer).canManage;
+  const shelfCapabilities = resolveBookshelfCapabilities(shelf, viewer);
+  const canManageShelf = shelfCapabilities.canManage;
+  const canManageCoParents = shelfCapabilities.canManageCoParents;
+  const canDeleteBookshelf = shelfCapabilities.canDeleteBookshelf;
   const canEdit = hosted && canManageShelf;
   const [name, setName] = useState(shelf?.childName ?? '');
   const [avatarKey, setAvatarKey] = useState<FamilyAvatarKey | undefined>(shelf?.childAvatarKey);
@@ -129,13 +132,14 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
     }
   }
 
-  async function shareLink() {
+  async function shareLink(role?: InvitedBookshelfRole) {
     if (!canEdit || !shelf || busy) return;
+    if (role === 'parent' && !canManageCoParents) return;
     setBusy(true);
     setError('');
     setMessage('');
     try {
-      const result = await shareBookshelfInviteLink(shelf.id);
+      const result = await shareBookshelfInviteLink(shelf.id, role === 'parent' ? { role: 'parent' } : undefined);
       const rows = await readerInvitationRepository.listForBookshelf(shelf.id);
       setReaders(rows);
       if (result.error) setError(result.error);
@@ -165,7 +169,9 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
 
   async function removeReader(reader: ReaderInvitation) {
     if (!shelf || !reader.readerId || busy) return;
-    const label = reader.displayName || reader.email || 'this Reader';
+    const isCoParent = reader.role === 'parent';
+    if (isCoParent && !canManageCoParents) return;
+    const label = reader.displayName || reader.email || (isCoParent ? 'this Co-Parent' : 'this Reader');
     if (!await confirmRemoveReader(label)) return;
     setBusy(true);
     setError('');
@@ -173,16 +179,16 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
       await readerInvitationRepository.removeReader(shelf.id, reader.readerId);
       invalidateLibraryRemoteCache();
       setReaders(await readerInvitationRepository.listForBookshelf(shelf.id));
-      setMessage('Reader removed.');
+      setMessage(isCoParent ? 'Co-Parent removed.' : 'Reader removed.');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'That Reader could not be removed.');
+      setError(cause instanceof Error ? cause.message : isCoParent ? 'That Co-Parent could not be removed.' : 'That Reader could not be removed.');
     } finally {
       setBusy(false);
     }
   }
 
   async function deleteShelf() {
-    if (!canEdit || !shelf || busy || deleteBusyRef.current) return;
+    if (!canEdit || !canDeleteBookshelf || !shelf || busy || deleteBusyRef.current) return;
     deleteBusyRef.current = true;
     setBusy(true);
     setError('');
@@ -201,8 +207,10 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
     }
   }
 
-  const pendingLinks = readers.filter((reader) => reader.status === 'pending' && reader.email === '');
-  const people = readers.filter((reader) => reader.email !== '');
+  const pendingLinks = readers.filter((reader) => reader.role !== 'parent' && reader.status === 'pending' && reader.email === '');
+  const people = readers.filter((reader) => reader.role !== 'parent' && reader.email !== '');
+  const pendingCoParentLinks = readers.filter((reader) => reader.role === 'parent' && reader.status === 'pending' && reader.email === '');
+  const coParents = readers.filter((reader) => reader.role === 'parent' && reader.email !== '');
 
   return (
     <View style={styles.screen}>
@@ -335,44 +343,102 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
                       )}
                     </BookplateCard>
 
-                    <BookplateCard style={styles.sectionCard} testID="delete-bookshelf-section">
-                      <ThemedText type="cardTitle">Delete Bookshelf</ThemedText>
-                      <ThemedText type="small" themeColor="textSecondary">
-                        Remove this Bookshelf from Your Library. Stories shared with other Bookshelves stay there.
-                      </ThemedText>
-                      {!confirmingDeleteShelf ? (
-                        <PlayerButton
-                          label="Delete Bookshelf"
-                          testID="delete-bookshelf-button"
-                          variant="destructiveQuiet"
-                          disabled={busy}
-                          onPress={() => setConfirmingDeleteShelf(true)}
-                        />
-                      ) : (
-                        <View style={styles.deleteConfirm}>
-                          <ThemedText type="subtitle" accessibilityRole="header">{`Delete ${shelf.name}?`}</ThemedText>
-                          <ThemedText type="small">
-                            This will remove the Bookshelf and its Stories from your Library. Stories shared with other Bookshelves will remain there.
-                          </ThemedText>
-                          <View style={styles.deleteActions}>
+                    {readersEnabled ? (
+                      <BookplateCard style={styles.sectionCard} testID="child-settings-coparents-section">
+                        <ThemedText type="cardTitle">{canManageCoParents ? 'Co-Parents' : 'Co-Parent access'}</ThemedText>
+                        {canManageCoParents ? (
+                          <>
+                            <ThemedText type="small" themeColor="textSecondary">
+                              Invite a spouse or partner on their own account to view all Stories, record, manage Readers, and edit child settings. Only you can delete this Bookshelf or manage Co-Parents.
+                            </ThemedText>
                             <PlayerButton
-                              label="Cancel"
-                              testID="cancel-delete-bookshelf"
+                              label="Share Co-Parent invite link"
+                              testID="child-settings-share-coparent-link"
                               variant="onMediaSecondary"
+                              fullWidth
                               disabled={busy}
-                              onPress={() => setConfirmingDeleteShelf(false)}
+                              onPress={() => { void shareLink('parent'); }}
                             />
-                            <PlayerButton
-                              label={busy ? 'Deleting…' : 'Delete Bookshelf'}
-                              testID="confirm-delete-bookshelf"
-                              variant="destructive"
-                              disabled={busy}
-                              onPress={() => { void deleteShelf(); }}
-                            />
+                            {pendingCoParentLinks.map((link) => (
+                              <View key={link.id} style={styles.row}>
+                                <ThemedText type="bodyMedium">Co-Parent invite link</ThemedText>
+                                <PlayerButton
+                                  label="Revoke"
+                                  testID={`settings-revoke-${readerRowTestIdPart(link.id)}`}
+                                  variant="destructiveQuiet"
+                                  disabled={busy}
+                                  onPress={() => { void revoke(link.id); }}
+                                />
+                              </View>
+                            ))}
+                            {coParents.map((coParent) => (
+                              <View key={coParent.id} style={styles.row}>
+                                <View style={styles.readerCopy}>
+                                  <ThemedText type="bodyMedium">{coParent.displayName || coParent.email}</ThemedText>
+                                  <ThemedText type="small" themeColor="textSecondary">
+                                    {coParent.status === 'active' ? 'Co-Parent' : coParent.status.charAt(0).toUpperCase() + coParent.status.slice(1)}
+                                  </ThemedText>
+                                </View>
+                                {coParent.readerId && coParent.status === 'active' ? (
+                                  <PlayerButton
+                                    label="Remove"
+                                    testID={`settings-remove-${readerRowTestIdPart(coParent.readerId)}`}
+                                    variant="destructiveQuiet"
+                                    disabled={busy}
+                                    onPress={() => { void removeReader(coParent); }}
+                                  />
+                                ) : null}
+                              </View>
+                            ))}
+                          </>
+                        ) : (
+                          <ThemedText testID="child-settings-coparent-notice" type="small" themeColor="textSecondary">
+                            You’re a Co-Parent on this Bookshelf. You can edit child settings, view all Stories, and manage Readers. Only the Bookshelf owner can manage Co-Parents or delete this Bookshelf.
+                          </ThemedText>
+                        )}
+                      </BookplateCard>
+                    ) : null}
+
+                    {canDeleteBookshelf ? (
+                      <BookplateCard style={styles.sectionCard} testID="delete-bookshelf-section">
+                        <ThemedText type="cardTitle">Delete Bookshelf</ThemedText>
+                        <ThemedText type="small" themeColor="textSecondary">
+                          Remove this Bookshelf from Your Library. Stories shared with other Bookshelves stay there.
+                        </ThemedText>
+                        {!confirmingDeleteShelf ? (
+                          <PlayerButton
+                            label="Delete Bookshelf"
+                            testID="delete-bookshelf-button"
+                            variant="destructiveQuiet"
+                            disabled={busy}
+                            onPress={() => setConfirmingDeleteShelf(true)}
+                          />
+                        ) : (
+                          <View style={styles.deleteConfirm}>
+                            <ThemedText type="subtitle" accessibilityRole="header">{`Delete ${shelf.name}?`}</ThemedText>
+                            <ThemedText type="small">
+                              This will remove the Bookshelf and its Stories from your Library. Stories shared with other Bookshelves will remain there.
+                            </ThemedText>
+                            <View style={styles.deleteActions}>
+                              <PlayerButton
+                                label="Cancel"
+                                testID="cancel-delete-bookshelf"
+                                variant="onMediaSecondary"
+                                disabled={busy}
+                                onPress={() => setConfirmingDeleteShelf(false)}
+                              />
+                              <PlayerButton
+                                label={busy ? 'Deleting…' : 'Delete Bookshelf'}
+                                testID="confirm-delete-bookshelf"
+                                variant="destructive"
+                                disabled={busy}
+                                onPress={() => { void deleteShelf(); }}
+                              />
+                            </View>
                           </View>
-                        </View>
-                      )}
-                    </BookplateCard>
+                        )}
+                      </BookplateCard>
+                    ) : null}
                   </>
                 )}
                 {message ? (

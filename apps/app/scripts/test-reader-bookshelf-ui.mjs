@@ -67,22 +67,54 @@ assert.ok(
 const { resolveBookshelfCapabilities } = loadTsModule('@/data/bookshelf-capabilities');
 assert.deepEqual(
   resolveBookshelfCapabilities({ viewerRole: 'parent', ownerId: 'parent-1' }, { id: 'parent-1', role: 'parent' }),
-  { canManage: true, canManageReaders: true, canViewAllStories: true, canRecordStory: true },
-  'owning Parent gets full Bookshelf management and recording capabilities',
+  {
+    isOwner: true,
+    canManage: true,
+    canManageReaders: true,
+    canManageCoParents: true,
+    canDeleteBookshelf: true,
+    canViewAllStories: true,
+    canRecordStory: true,
+  },
+  'owning Parent gets full Bookshelf management, Co-Parent, deletion, and recording capabilities',
 );
 assert.deepEqual(
   resolveBookshelfCapabilities({ viewerRole: 'reader', ownerId: 'parent-1' }, { id: 'reader-1', role: 'parent' }),
-  { canManage: false, canManageReaders: false, canViewAllStories: false, canRecordStory: true },
+  {
+    isOwner: false,
+    canManage: false,
+    canManageReaders: false,
+    canManageCoParents: false,
+    canDeleteBookshelf: false,
+    canViewAllStories: false,
+    canRecordStory: true,
+  },
   'mixed account on an invited Bookshelf gets contributor capabilities only',
 );
 assert.deepEqual(
   resolveBookshelfCapabilities({ viewerRole: 'parent', ownerId: 'parent-1', recordable: false }, { id: 'other-parent', role: 'parent' }),
-  { canManage: false, canManageReaders: false, canViewAllStories: true, canRecordStory: false },
-  'non-owning Parent cannot manage or record',
+  {
+    isOwner: false,
+    canManage: true,
+    canManageReaders: true,
+    canManageCoParents: false,
+    canDeleteBookshelf: false,
+    canViewAllStories: true,
+    canRecordStory: false,
+  },
+  'Co-Parent gets day-to-day management without ownership deletion or Co-Parent admin',
 );
 assert.deepEqual(
   resolveBookshelfCapabilities(undefined, null),
-  { canManage: false, canManageReaders: false, canViewAllStories: false, canRecordStory: false },
+  {
+    isOwner: false,
+    canManage: false,
+    canManageReaders: false,
+    canManageCoParents: false,
+    canDeleteBookshelf: false,
+    canViewAllStories: false,
+    canRecordStory: false,
+  },
   'signed-out viewer has no capabilities',
 );
 

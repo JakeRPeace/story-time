@@ -155,9 +155,9 @@ const {
     assert.deepEqual(all().map((n) => n.props?.testID).filter((id) => id && /^readers-row-active-action-reader-a-/.test(id)).sort(), ids.filter((id) => /^readers-row-active-action-reader-a-/.test(id)).sort());
   }
   for (const id of ['reader-name', 'reader-email', 'send-reader-invitation', 'invite-back']) assert.ok(inviteScreen.includes(`testID="${id}"`), `Invite control has ${id}`);
-  assert.match(route, /storyRepository\.getBookshelf\(bookshelfId, \{ id: viewerId, role: viewerRole \}\)\)[\s\S]*?if \(!cancelled\) setChildContext\(\{ bookshelfId, viewerId, name: shelf\?\.childName \}\)/);
+  assert.match(route, /storyRepository\.getBookshelf\(bookshelfId, \{ id: viewerId, role: viewerRole \}\)\)[\s\S]*?if \(!cancelled\) setChildContext\(\{ bookshelfId, viewerId, name: shelf\?\.childName, ownerId: shelf\?\.ownerId \}\)/);
   assert.match(route, /return \(\) => \{ cancelled = true; \}/);
-  assert.match(route, /childContext\?\.bookshelfId === bookshelfId && childContext\.viewerId === viewerId \? childContext\.name : undefined/);
+  assert.match(route, /childContext\?\.bookshelfId === bookshelfId && childContext\.viewerId === viewerId/);
   assert.match(route, /useAsyncLoad<ReaderInvitation\[\]>\(\{[\s\S]*?key: bookshelfId,/,
     'Readers route loads invitations through the cancellation-safe useAsyncLoad hook keyed by bookshelfId');
   assert.match(route, /readersLoad\.loadedKey !== bookshelfId \|\| !readers\.includes\(invitation\)/,

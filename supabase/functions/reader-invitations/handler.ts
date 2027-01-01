@@ -8,11 +8,14 @@ import type { ReaderInvitationEnv } from './env.ts';
 import { sendInvitationEmail } from './email-sender.ts';
 import { computeRecipientKeyHmac, isValidRecipientHmacKey } from './recipient-key.ts';
 
+type InvitationRole = 'reader' | 'parent';
+
 type InvitationRow = {
   id: string;
   created_by: string;
   email: string | null;
   delivery_mode?: string | null;
+  invited_role?: string | null;
   display_name: string | null;
   status: string;
   expires_at: string;
@@ -172,7 +175,8 @@ export function createReaderInvitationsHandler(
       return reply(400, { error: 'Invitation details are incomplete' });
     }
     if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.action !== 'string' ||
-      Object.keys(body).some((key) => !['action', 'email', 'displayName', 'bookshelfIds', 'bookshelfId', 'invitationId', 'readerId', 'token'].includes(key))) {
+      Object.keys(body).some((key) => !['action', 'email', 'displayName', 'bookshelfIds', 'bookshelfId', 'invitationId', 'readerId', 'token', 'role'].includes(key)) ||
+      (body.role !== undefined && body.role !== 'reader' && body.role !== 'parent')) {
       return reply(400, { error: 'Invitation details are incomplete' });
     }
 
@@ -193,6 +197,7 @@ export function createReaderInvitationsHandler(
           const email = normalizeEmailAddress(rawEmail) ?? '';
           const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : '';
           const bookshelfIds = body.bookshelfIds;
+          const invitedRole: InvitationRole = body.role === 'parent' ? 'parent' : 'reader';
           if (!email || !isEmailAddress(email) || email.length > 320 || displayName.length > 80 ||
             !Array.isArray(bookshelfIds) || bookshelfIds.length < 1 || bookshelfIds.length > 20 ||
             bookshelfIds.some((id) => typeof id !== 'string' || !uuidPattern.test(id)) ||
@@ -221,8 +226,12 @@ export function createReaderInvitationsHandler(
           } catch {
             return reply(500, { error: 'Reader invitation recipient protection is not configured correctly.' });
           }
-          if (!await ownsBookshelves(callerClient, user.id, bookshelfIds as string[])) {
-            return reply(403, { error: 'You can invite Readers only to Bookshelves you own' });
+          if (!await canManageBookshelves(callerClient, user.id, bookshelfIds as string[], invitedRole)) {
+            return reply(403, {
+              error: invitedRole === 'parent'
+                ? 'Only the Bookshelf owner can invite a Co-Parent'
+                : 'You can invite Readers only to Bookshelves you manage',
+            });
           }
           const token = newInvitationToken();
           const tokenHash = await hashToken(token);
@@ -235,6 +244,7 @@ export function createReaderInvitationsHandler(
             target_bookshelf_ids: bookshelfIds,
             target_token_hash: tokenHash,
             target_recipient_key_hmac: recipientKeyHmac,
+            ...(invitedRole === 'parent' ? { target_invited_role: 'parent' } : {}),
           });
           const invitation = Array.isArray(invitationRows) ? invitationRows[0] : invitationRows;
           if (error || !invitation?.invitation_id) {
@@ -245,15 +255,16 @@ export function createReaderInvitationsHandler(
               });
             }
             const detail = error?.message ?? '';
+            if (detail.includes('already has Co-Parent access')) return reply(409, { error: 'This email already has Co-Parent access to one of the selected Bookshelves.' });
             if (detail.includes('already has Reader access')) return reply(409, { error: 'This email already has Reader access to one of the selected Bookshelves.' });
             if (detail.includes('pending invitation already exists')) return reply(409, { error: 'An invitation is already waiting for this email. Resend it, or cancel it to send a corrected one.' });
             return reply(409, { error: 'This invitation could not be created. Check the email and try again.' });
           }
           const delivery = await sendInvitationEmail({
             to: email,
-            subject: 'You’re invited to add Stories',
-            html: invitationEmailHtml(link),
-            text: invitationEmailText(link),
+            subject: invitationEmailSubject(invitedRole),
+            html: invitationEmailHtml(link, invitedRole),
+            text: invitationEmailText(link, invitedRole),
             idempotencyKey: `reader-invitation/${invitation.invitation_id}/send`,
           }, {
             apiKey: env.READER_INVITATION_RESEND_API_KEY,
@@ -311,11 +322,22 @@ export function createReaderInvitationsHandler(
           }
           const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
           const { data: invitationRows, error: readError } = await service.from('reader_invitations')
-            .select('id,created_by,email,delivery_mode,display_name,status,expires_at,token_hash,staged_token_hash,staged_token_ciphertext,staged_expires_at,staged_previous_status,staged_created_at,staged_send_count')
-            .eq('id', body.invitationId).eq('created_by', user.id).maybeSingle();
+            .select('id,created_by,email,delivery_mode,invited_role,display_name,status,expires_at,token_hash,staged_token_hash,staged_token_ciphertext,staged_expires_at,staged_previous_status,staged_created_at,staged_send_count')
+            .eq('id', body.invitationId).maybeSingle();
           const invitation = invitationRows as InvitationRow | null;
           if (readError || !invitation || !['pending', 'expired', 'declined'].includes(invitation.status)) {
             return reply(404, { error: 'Invitation unavailable' });
+          }
+          const invitationRole: InvitationRole = invitation.invited_role === 'parent' ? 'parent' : 'reader';
+          if (invitation.created_by !== user.id) {
+            const { data: linkRows, error: linkError } = await service
+              .from('reader_invitation_bookshelves')
+              .select('bookshelf_id')
+              .eq('invitation_id', invitation.id);
+            const shelfIds = Array.isArray(linkRows) ? linkRows.map((row) => row.bookshelf_id).filter((id): id is string => typeof id === 'string') : [];
+            if (linkError || !shelfIds.length || !await canManageBookshelves(callerClient, user.id, shelfIds, invitationRole)) {
+              return reply(404, { error: 'Invitation unavailable' });
+            }
           }
           if (invitation.delivery_mode === 'link' || !invitation.email) {
             return reply(409, {
@@ -361,7 +383,7 @@ export function createReaderInvitationsHandler(
           if (stageError || !staged?.staged_token_hash || !staged?.staged_token_ciphertext) {
             const { data: latest, error: latestError } = await service.from('reader_invitations')
               .select('status,accepted_by,expires_at,token_hash,staged_token_hash,staged_expires_at,staged_previous_status')
-              .eq('id', invitation.id).eq('created_by', user.id).maybeSingle();
+              .eq('id', invitation.id).maybeSingle();
             if (!latestError && latest?.status === 'accepted' && latest.accepted_by) {
               return reply(409, { error: 'This invitation has already been accepted. No email was sent by this resend.' });
             }
@@ -392,9 +414,9 @@ export function createReaderInvitationsHandler(
           let providerStatus: number | null = null;
           const delivery = await sendInvitationEmail({
             to: invitation.email,
-            subject: 'You’re invited to add Stories',
-            html: invitationEmailHtml(link),
-            text: invitationEmailText(link),
+            subject: invitationEmailSubject(invitationRole),
+            html: invitationEmailHtml(link, invitationRole),
+            text: invitationEmailText(link, invitationRole),
             idempotencyKey: 'reader-invitation/' + invitation.id + '/' + stagedEpoch,
           }, {
             apiKey: env.READER_INVITATION_RESEND_API_KEY,
@@ -441,7 +463,7 @@ export function createReaderInvitationsHandler(
             try {
               const result = await service.from('reader_invitations')
                 .select('status,expires_at,token_hash,staged_token_hash,staged_expires_at,staged_previous_status')
-                .eq('id', invitation.id).eq('created_by', user.id).maybeSingle();
+                .eq('id', invitation.id).maybeSingle();
               latest = result.data;
               latestError = !!result.error;
             } catch {
@@ -510,7 +532,7 @@ export function createReaderInvitationsHandler(
             try {
               const result = await service.from('reader_invitations')
                 .select('status,accepted_by,expires_at,token_hash,staged_token_hash,staged_expires_at,staged_previous_status')
-                .eq('id', invitation.id).eq('created_by', user.id).maybeSingle();
+                .eq('id', invitation.id).maybeSingle();
               latest = result.data;
               latestError = !!result.error;
             } catch {
@@ -574,6 +596,7 @@ export function createReaderInvitationsHandler(
             return reply(400, { error: 'Bookshelf unavailable' });
           }
           const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : '';
+          const invitedRole: InvitationRole = body.role === 'parent' ? 'parent' : 'reader';
           if (displayName.length > 80) return reply(400, { error: 'Invitation details are incomplete' });
           if (!env.READER_INVITATION_REDIRECT_URL) {
             return reply(501, { error: 'Reader invitation links are not configured yet. No invitation was created.' });
@@ -582,8 +605,12 @@ export function createReaderInvitationsHandler(
           if (!isValidRecipientHmacKey(recipientHmacKey)) {
             return reply(500, { error: 'Reader invitation recipient protection is not configured correctly.' });
           }
-          if (!await ownsBookshelves(callerClient, user.id, [body.bookshelfId])) {
-            return reply(403, { error: 'You can invite Readers only to Bookshelves you own' });
+          if (!await canManageBookshelves(callerClient, user.id, [body.bookshelfId], invitedRole)) {
+            return reply(403, {
+              error: invitedRole === 'parent'
+                ? 'Only the Bookshelf owner can invite a Co-Parent'
+                : 'You can invite Readers only to Bookshelves you manage',
+            });
           }
           const token = newInvitationToken();
           const tokenHash = await hashToken(token);
@@ -601,6 +628,7 @@ export function createReaderInvitationsHandler(
             target_display_name: displayName || null,
             target_token_hash: tokenHash,
             target_recipient_key_hmac: recipientKeyHmac,
+            ...(invitedRole === 'parent' ? { target_invited_role: 'parent' } : {}),
           });
           const invitation = Array.isArray(invitationRows) ? invitationRows[0] : invitationRows;
           if (error || !invitation?.invitation_id) {
@@ -626,7 +654,7 @@ export function createReaderInvitationsHandler(
           const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
           const tokenHash = await hashToken(token);
           const { data: invite, error: inviteError } = await service.from('reader_invitations')
-            .select('id,email,delivery_mode,status,expires_at,token_hash,staged_token_hash,staged_expires_at,staged_previous_status,accepted_by')
+            .select('id,email,delivery_mode,invited_role,status,expires_at,token_hash,staged_token_hash,staged_expires_at,staged_previous_status,accepted_by')
             .or(`token_hash.eq.${tokenHash},staged_token_hash.eq.${tokenHash}`).maybeSingle();
           const currentTokenValid = invite?.token_hash === tokenHash && new Date(invite.expires_at).getTime() > Date.now() &&
             (!invite.staged_token_hash || invite.staged_previous_status === 'pending');
@@ -645,16 +673,18 @@ export function createReaderInvitationsHandler(
             caller_email: user.email,
           });
           if (error || data === -1) return reply(403, { code: 'INVITATION_UNAVAILABLE', error: 'This invitation expired or is no longer available.' });
-          if (callerAlreadyAccepted || data === 0) return reply(200, { ok: true });
+          const acceptedRole: InvitationRole = invite.invited_role === 'parent' ? 'parent' : 'reader';
+          const rolePayload = acceptedRole === 'parent' ? { invitedRole: 'parent' as const } : {};
+          if (callerAlreadyAccepted || data === 0) return reply(200, { ok: true, ...rolePayload });
           try {
             const links = await service.from('reader_invitation_bookshelves').select('bookshelf_id').eq('invitation_id', invite.id).eq('status', 'active').eq('reader_id', user.id);
             if (links.error) throw links.error;
             const ids = (links.data ?? []).map((row) => row.bookshelf_id);
-            if (ids.length !== 1) return reply(200, { ok: true });
+            if (ids.length !== 1) return reply(200, { ok: true, ...rolePayload });
             const bookshelfId = ids[0];
-            const members = await service.from('bookshelf_members').select('bookshelf_id').eq('user_id', user.id).eq('status', 'active').eq('role', 'reader').in('bookshelf_id', ids);
+            const members = await service.from('bookshelf_members').select('bookshelf_id').eq('user_id', user.id).eq('status', 'active').eq('role', acceptedRole).in('bookshelf_id', ids);
             if (members.error) throw members.error;
-            if (!(members.data ?? []).some((row) => row.bookshelf_id === bookshelfId)) return reply(200, { ok: true });
+            if (!(members.data ?? []).some((row) => row.bookshelf_id === bookshelfId)) return reply(200, { ok: true, ...rolePayload });
             const child = await service.from('children').select('name').eq('bookshelf_id', bookshelfId).maybeSingle();
             if (child.error) throw child.error;
             let name = child.data?.name;
@@ -664,9 +694,9 @@ export function createReaderInvitationsHandler(
               name = shelf.data?.child_name;
             }
             const childName = typeof name === 'string' ? name.trim() : '';
-            return reply(200, { ok: true, bookshelfId, ...(childName ? { childName } : {}) });
+            return reply(200, { ok: true, bookshelfId, ...(childName ? { childName } : {}), ...rolePayload });
           } catch {
-            return reply(200, { ok: true });
+            return reply(200, { ok: true, ...rolePayload });
           }
         }
         case 'decline': {
@@ -709,9 +739,28 @@ export function createReaderInvitationsHandler(
   };
 }
 
-async function ownsBookshelves(client: SupabaseClient, callerId: string, shelfIds: string[]): Promise<boolean> {
+async function canManageBookshelves(
+  client: SupabaseClient,
+  callerId: string,
+  shelfIds: string[],
+  invitedRole: InvitationRole,
+): Promise<boolean> {
   const { data, error } = await client.from('bookshelves').select('id').eq('owner_id', callerId).in('id', shelfIds);
-  return !error && Array.isArray(data) && data.length === shelfIds.length;
+  if (error || !Array.isArray(data)) return false;
+  const ownedIds = new Set(data.map((row) => row.id));
+  if (ownedIds.size === shelfIds.length) return true;
+  if (invitedRole === 'parent') return false;
+  const missingIds = shelfIds.filter((id) => !ownedIds.has(id));
+  const { data: memberships, error: memberError } = await client
+    .from('bookshelf_members')
+    .select('bookshelf_id')
+    .eq('user_id', callerId)
+    .eq('role', 'parent')
+    .eq('status', 'active')
+    .in('bookshelf_id', missingIds);
+  if (memberError || !Array.isArray(memberships)) return false;
+  const parentedIds = new Set(memberships.map((row) => row.bookshelf_id));
+  return missingIds.every((id) => parentedIds.has(id));
 }
 
 function newInvitationToken(): string {
@@ -798,14 +847,26 @@ function createInvitationLink(env: ReaderInvitationEnv, invitationToken: string)
   return callback.toString();
 }
 
-// The greeting is always a plain "Hello": no display name or email address goes to the email provider.
-function invitationEmailHtml(link: string): string {
-  const escapedLink = escapeHtml(link);
-  return `<p>Hello,</p><p>You’ve been invited to add your own Stories to a family Bookshelf. Sign in with this email address to accept. This invitation expires in seven days.</p><p><a href="${escapedLink}">Accept invitation</a></p><p>If you weren’t expecting this email, you can ignore it.</p>`;
+function invitationEmailSubject(role: InvitationRole = 'reader'): string {
+  return role === 'parent'
+    ? 'You’re invited to co-parent in Storytime'
+    : 'You’re invited to add Stories';
 }
 
-function invitationEmailText(link: string): string {
-  return `Hello,\n\nYou’ve been invited to add your own Stories to a family Bookshelf. Sign in with this email address to accept. This invitation expires in seven days.\n\nAccept invitation: ${link}\n\nIf you weren’t expecting this email, you can ignore it.`;
+// The greeting is always a plain "Hello": no display name or email address goes to the email provider.
+function invitationEmailHtml(link: string, role: InvitationRole = 'reader'): string {
+  const escapedLink = escapeHtml(link);
+  const lead = role === 'parent'
+    ? 'You’ve been invited to co-parent a family Bookshelf in Storytime. Sign in with this email address to accept. This invitation expires in seven days.'
+    : 'You’ve been invited to add your own Stories to a family Bookshelf. Sign in with this email address to accept. This invitation expires in seven days.';
+  return `<p>Hello,</p><p>${lead}</p><p><a href="${escapedLink}">Accept invitation</a></p><p>If you weren’t expecting this email, you can ignore it.</p>`;
+}
+
+function invitationEmailText(link: string, role: InvitationRole = 'reader'): string {
+  const lead = role === 'parent'
+    ? 'You’ve been invited to co-parent a family Bookshelf in Storytime. Sign in with this email address to accept. This invitation expires in seven days.'
+    : 'You’ve been invited to add your own Stories to a family Bookshelf. Sign in with this email address to accept. This invitation expires in seven days.';
+  return `Hello,\n\n${lead}\n\nAccept invitation: ${link}\n\nIf you weren’t expecting this email, you can ignore it.`;
 }
 
 function escapeHtml(value: string): string {

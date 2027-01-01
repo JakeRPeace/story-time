@@ -28,6 +28,8 @@ export function ReadersScreen({
   available,
   readers,
   ownerReader,
+  canManageCoParents = false,
+  isCoParentViewer = false,
   loading,
   error,
   canRetryListLoad,
@@ -35,6 +37,7 @@ export function ReadersScreen({
   onBack,
   onInvite,
   onShareLink,
+  onShareCoParentLink,
   sharingLink = false,
   onRetry,
   onCancel,
@@ -49,6 +52,8 @@ export function ReadersScreen({
   available: boolean;
   readers: ReaderInvitation[];
   ownerReader?: { id: string; displayName: string; storyCount: number };
+  canManageCoParents?: boolean;
+  isCoParentViewer?: boolean;
   loading: boolean;
   error?: string;
   canRetryListLoad: boolean;
@@ -56,6 +61,7 @@ export function ReadersScreen({
   onBack: () => void;
   onInvite: () => void;
   onShareLink?: () => void;
+  onShareCoParentLink?: () => void;
   sharingLink?: boolean;
   onRetry: () => void;
   onCancel: (invitation: ReaderInvitation) => void;
@@ -150,6 +156,20 @@ export function ReadersScreen({
                 testID="readers-share-link"
               />
             )}
+            {canManageCoParents && onShareCoParentLink && (
+              <ReaderActionButton
+                label={sharingLink ? 'Creating link…' : 'Share Co-Parent link'}
+                variant="outline"
+                onPress={() => {
+                  setActionErrorCardId(undefined);
+                  onShareCoParentLink();
+                }}
+                disabled={!available || sharingLink || loading}
+                busy={sharingLink}
+                accessibilityHint="Create a one-time Co-Parent invite link for this Bookshelf"
+                testID="readers-share-coparent-link"
+              />
+            )}
           </View>
 
           <View style={ui.section}>
@@ -169,7 +189,7 @@ export function ReadersScreen({
                       </ThemedText>
                     </View>
                     <View style={ui.statusPill}>
-                      <ThemedText style={ui.statusPillText}>Parent</ThemedText>
+                      <ThemedText style={ui.statusPillText}>{isCoParentViewer ? 'Co-Parent' : 'Parent'}</ThemedText>
                     </View>
                   </View>
                 </View>
@@ -187,7 +207,10 @@ export function ReadersScreen({
                 )}
               </ReaderCard>
             )}
-            {active.length ? active.map((reader) => (
+            {active.length ? active.map((reader) => {
+              const isCoParent = reader.role === 'parent';
+              const canRemoveRow = !isCoParent || canManageCoParents;
+              return (
               <ReaderCard key={reader.id}>
                 {error && isReaderActionErrorForCard(reader.id, actionErrorCardId, canRetryListLoad) && (
                   <ReaderNotice tone="error">{error}</ReaderNotice>
@@ -195,22 +218,26 @@ export function ReadersScreen({
                 <ReaderStatus reader={reader} />
                 <ThemedText themeColor="textSecondary">{reader.storyCount ?? 0} {reader.storyCount === 1 ? 'Story' : 'Stories'}</ThemedText>
                 <ReaderActionButton label="View Stories" variant="outline" onPress={() => onViewStories(reader)} accessibilityHint={`View Stories added by ${reader.displayName || reader.email} to this Bookshelf`} testID={`view-reader-stories-${rowTestId(reader)}`} />
-                <ReaderActionButton
-                  label="Remove Reader"
-                  variant="destructive"
-                  disabled={loading || sharingLink}
-                  onPress={() => setRemovalTarget(reader)}
-                  accessibilityHint="Remove this Reader from this Bookshelf"
-                  testID={`readers-row-active-action-${rowTestId(reader)}`}
-                />
-                {removalTarget?.id === reader.id && (
+                {canRemoveRow ? (
+                  <ReaderActionButton
+                    label={isCoParent ? 'Remove Co-Parent' : 'Remove Reader'}
+                    variant="destructive"
+                    disabled={loading || sharingLink}
+                    onPress={() => setRemovalTarget(reader)}
+                    accessibilityHint={isCoParent ? 'Remove this Co-Parent from this Bookshelf' : 'Remove this Reader from this Bookshelf'}
+                    testID={`readers-row-active-action-${rowTestId(reader)}`}
+                  />
+                ) : null}
+                {canRemoveRow && removalTarget?.id === reader.id && (
                   <View style={ui.section}>
                     <ReaderNotice tone="error">
-                      Remove {reader.displayName || reader.email}? They will immediately lose access to this Bookshelf and their past Stories here.
+                      {isCoParent
+                        ? `Remove ${reader.displayName || reader.email}? They will immediately lose Co-Parent access to this Bookshelf.`
+                        : `Remove ${reader.displayName || reader.email}? They will immediately lose access to this Bookshelf and their past Stories here.`}
                     </ReaderNotice>
                     <View style={ui.actionRow}>
-                      <ReaderActionButton testID="readers-row-active-keep" label="Keep Reader" variant="outline" disabled={loading || sharingLink} onPress={() => setRemovalTarget(null)} />
-                      <ReaderActionButton testID="readers-row-active-confirm-remove" label="Remove Reader" variant="destructive" disabled={loading || sharingLink} onPress={() => {
+                      <ReaderActionButton testID="readers-row-active-keep" label={isCoParent ? 'Keep Co-Parent' : 'Keep Reader'} variant="outline" disabled={loading || sharingLink} onPress={() => setRemovalTarget(null)} />
+                      <ReaderActionButton testID="readers-row-active-confirm-remove" label={isCoParent ? 'Remove Co-Parent' : 'Remove Reader'} variant="destructive" disabled={loading || sharingLink} onPress={() => {
                         setRemovalTarget(null);
                         runReaderAction(reader, onRemove);
                       }} />
@@ -218,7 +245,8 @@ export function ReadersScreen({
                   </View>
                 )}
               </ReaderCard>
-            )) : shouldShowReaderEmptyState(active.length > 0, canRetryListLoad) ? (
+              );
+            }) : shouldShowReaderEmptyState(active.length > 0, canRetryListLoad) ? (
               <ReaderCard>
                 <ThemedText type="smallBold" style={{ color: Palette.leaf }}>{childName ? `Who’s reading to ${childName}?` : 'No Readers yet'}</ThemedText>
                 <ThemedText>{childName ? 'Invite family and friends to add their own Stories.' : 'Invite someone special to add their own Stories.'}</ThemedText>
@@ -301,7 +329,9 @@ export function ReadersScreen({
 }
 
 function ReaderStatus({ reader }: { reader: ReaderInvitation }) {
-  const statusLabel = reader.status === 'active' ? 'Active'
+  const isCoParent = reader.role === 'parent';
+  const statusLabel = reader.status === 'active'
+    ? (isCoParent ? 'Co-Parent' : 'Active')
     : reader.status === 'pending' ? 'Pending'
       : reader.status === 'expired' ? 'Expired'
         : reader.status === 'declined' ? 'Declined' : 'Removed';
@@ -313,6 +343,10 @@ function ReaderStatus({ reader }: { reader: ReaderInvitation }) {
     ? ui.expiredPillText
     : reader.status === 'pending' ? ui.pendingPillText
       : reader.status === 'removed' ? ui.removedPillText : undefined;
+  const fallbackSubtitle = reader.email || 'One-time share link';
+  const subtitleText = isCoParent && reader.status !== 'active'
+    ? `Co-Parent · ${fallbackSubtitle}`
+    : fallbackSubtitle;
 
   return (
     <View style={ui.section}>
@@ -324,14 +358,14 @@ function ReaderStatus({ reader }: { reader: ReaderInvitation }) {
             </ThemedText>
           </View>
           <ThemedText type="default" style={[ui.readerName, reader.status === 'removed' && ui.removedReaderName, { flexShrink: 1 }]}>
-            {reader.displayName || reader.email || 'Invite link'}
+            {reader.displayName || reader.email || (isCoParent ? 'Co-Parent invite link' : 'Invite link')}
           </ThemedText>
         </View>
         <View style={[ui.statusPill, pillToneStyle]}>
           <ThemedText style={[ui.statusPillText, pillToneTextStyle]}>{statusLabel}</ThemedText>
         </View>
       </View>
-      <ThemedText style={ui.readerEmail}>{reader.email || 'One-time share link'}</ThemedText>
+      <ThemedText style={ui.readerEmail}>{subtitleText}</ThemedText>
     </View>
   );
 }

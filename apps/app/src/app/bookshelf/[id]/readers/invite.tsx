@@ -37,10 +37,10 @@ function InviteReaderForBookshelf({ bookshelfId }: { bookshelfId: string }) {
     enabled: access === 'parent' && Boolean(ownerId) && available,
     key: ownerId,
     load: async () => {
-      const owned = await familyRepository.listOwnedBookshelves(ownerId);
-      return owned.filter((shelf) => shelf.ownerId === ownerId);
+      const managed = await familyRepository.listOwnedBookshelves(ownerId);
+      return managed.filter((shelf) => shelf.ownerId === ownerId || shelf.viewerRole === 'parent');
     },
-    errorMessage: 'We couldn’t load the Bookshelves you own. Check your connection and try again.',
+    errorMessage: 'We couldn’t load the Bookshelves you manage. Check your connection and try again.',
   });
 
   const navigation = useNavigation();
@@ -75,6 +75,7 @@ function InviteReaderForBookshelf({ bookshelfId }: { bookshelfId: string }) {
         access={access}
         available={available}
         bookshelves={bookshelvesLoad.data ?? []}
+        viewerId={ownerId || undefined}
         initialBookshelfId={bookshelfId}
         initialEmail={prefill?.email}
         initialDisplayName={prefill?.displayName}

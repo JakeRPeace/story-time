@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 
 import type { BookshelfSummary } from '@/data/story-repository';
+import type { InvitedBookshelfRole } from '@/data/reader-invitation-repository';
 import { ThemedText } from '@/components/themed-text';
 import { Palette } from '@/constants/theme';
 import { getInitialSelectedBookshelfIds } from './readers-helpers';
@@ -22,6 +23,7 @@ export function InviteReaderScreen({
   access,
   available,
   bookshelves,
+  viewerId,
   initialBookshelfId,
   initialEmail,
   initialDisplayName,
@@ -34,6 +36,7 @@ export function InviteReaderScreen({
   access: ReadersAccess;
   available: boolean;
   bookshelves: BookshelfSummary[];
+  viewerId?: string;
   initialBookshelfId: string;
   initialEmail?: string;
   initialDisplayName?: string;
@@ -41,18 +44,26 @@ export function InviteReaderScreen({
   bookshelfError?: string;
   onBack: () => void;
   onRetryBookshelves: () => void;
-  onSend: (input: { email: string; displayName?: string; bookshelfIds: string[] }) => Promise<void>;
+  onSend: (input: { email: string; displayName?: string; bookshelfIds: string[]; role?: InvitedBookshelfRole }) => Promise<void>;
 }) {
   const [name, setName] = useState(initialDisplayName ?? '');
   const [email, setEmail] = useState(initialEmail ?? '');
+  const [inviteRole, setInviteRole] = useState<InvitedBookshelfRole>('reader');
   const [selectedBookshelfOverride, setSelectedBookshelfOverride] = useState<string[]>();
   const [attemptedSend, setAttemptedSend] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
 
-  const ownedBookshelfIds = bookshelves.map((shelf) => shelf.id);
-  const selectedBookshelves = selectedBookshelfOverride ?? getInitialSelectedBookshelfIds(initialBookshelfId, ownedBookshelfIds);
+  const ownedBookshelves = viewerId
+    ? bookshelves.filter((shelf) => !shelf.ownerId || shelf.ownerId === viewerId)
+    : [];
+  const canInviteCoParent = ownedBookshelves.length > 0;
+  const activeRole: InvitedBookshelfRole = inviteRole === 'parent' && canInviteCoParent ? 'parent' : 'reader';
+  const selectableBookshelves = activeRole === 'parent' ? ownedBookshelves : bookshelves;
+  const selectableBookshelfIds = selectableBookshelves.map((shelf) => shelf.id);
+  const rawSelectedBookshelves = selectedBookshelfOverride ?? getInitialSelectedBookshelfIds(initialBookshelfId, selectableBookshelfIds);
+  const selectedBookshelves = rawSelectedBookshelves.filter((id) => selectableBookshelfIds.includes(id));
 
   const normalizedEmail = email.trim().toLowerCase();
   const emailError = attemptedSend
@@ -88,6 +99,7 @@ export function InviteReaderScreen({
         email: normalizedEmail,
         ...(name.trim() ? { displayName: name.trim() } : {}),
         bookshelfIds: selectedBookshelves,
+        ...(activeRole === 'parent' ? { role: 'parent' } : {}),
       });
       setSent(true);
     } catch (cause) {
@@ -112,12 +124,19 @@ export function InviteReaderScreen({
   if (sent) {
     return (
       <ReadersPage>
-        <ReaderPageHeading title="Invitation sent" subtitle="Your Reader has seven days to accept." />
+        <ReaderPageHeading
+          title="Invitation sent"
+          subtitle={activeRole === 'parent' ? 'Your Co-Parent has seven days to accept.' : 'Your Reader has seven days to accept.'}
+        />
         <ReaderCard>
           <ThemedText type="subtitle" accessibilityRole="header" style={ui.cardTitle}>
             We invited {normalizedEmail}
           </ThemedText>
-          <ThemedText>They can add Stories after signing in with this email address and accepting the invitation.</ThemedText>
+          <ThemedText>
+            {activeRole === 'parent'
+              ? 'They’ll get Co-Parent access after signing in with this email address and accepting the invitation.'
+              : 'They can add Stories after signing in with this email address and accepting the invitation.'}
+          </ThemedText>
           <ReaderActionButton label="Back to Readers" variant="primary" onPress={onBack} />
         </ReaderCard>
       </ReadersPage>
@@ -162,8 +181,32 @@ export function InviteReaderScreen({
       ) : (
         <>
           <ReaderNotice>
-            Invitations expire after seven days. Readers must accept using the email address you enter here.
+            {activeRole === 'parent'
+              ? 'Co-Parents can view all Stories, record, manage Readers, and edit child settings. Only you can delete a Bookshelf or manage Co-Parents.'
+              : 'Invitations expire after seven days. Readers must accept using the email address you enter here.'}
           </ReaderNotice>
+
+          {canInviteCoParent && (
+            <View style={ui.section}>
+              <ReaderSectionHeading>Role</ReaderSectionHeading>
+              <View style={ui.actionRow}>
+                <ReaderActionButton
+                  label="Reader"
+                  variant={activeRole === 'reader' ? 'primary' : 'outline'}
+                  disabled={sending}
+                  onPress={() => { setInviteRole('reader'); setSelectedBookshelfOverride(undefined); }}
+                  testID="invite-role-reader"
+                />
+                <ReaderActionButton
+                  label="Co-Parent"
+                  variant={activeRole === 'parent' ? 'primary' : 'outline'}
+                  disabled={sending}
+                  onPress={() => { setInviteRole('parent'); setSelectedBookshelfOverride(undefined); }}
+                  testID="invite-role-coparent"
+                />
+              </View>
+            </View>
+          )}
 
           <ReaderCard>
             <View style={ui.fieldGroup}>
@@ -212,17 +255,17 @@ export function InviteReaderScreen({
           <View style={ui.section}>
             <ReaderSectionHeading>Which Bookshelves?</ReaderSectionHeading>
             <ThemedText themeColor="textSecondary">Choose at least one Bookshelf. This Bookshelf is selected to start.</ThemedText>
-            {bookshelves.length > 1 && (
+            {selectableBookshelves.length > 1 && (
               <ReaderActionButton
-                label={selectedBookshelves.length === bookshelves.length ? 'Clear selection' : 'Select All'}
+                label={selectedBookshelves.length === selectableBookshelves.length ? 'Clear selection' : 'Select All'}
                 variant="outline"
                 disabled={sending}
-                onPress={() => setSelectedBookshelfOverride(selectedBookshelves.length === bookshelves.length ? [] : bookshelves.map((shelf) => shelf.id))}
+                onPress={() => setSelectedBookshelfOverride(selectedBookshelves.length === selectableBookshelves.length ? [] : selectableBookshelves.map((shelf) => shelf.id))}
                 testID="reader-bookshelves-select-all"
               />
             )}
             <View style={ui.checkboxList}>
-              {bookshelves.map((bookshelf) => {
+              {selectableBookshelves.map((bookshelf) => {
                 const checked = selectedBookshelves.includes(bookshelf.id);
                 return (
                   <Pressable
@@ -256,12 +299,12 @@ export function InviteReaderScreen({
           <View style={ui.actionRow}>
             <ReaderActionButton testID="invite-back" label="Back" variant="outline" onPress={onBack} disabled={sending} />
             <ReaderActionButton
-              label={sending ? 'Sending…' : 'Send Invitation'}
+              label={sending ? 'Sending…' : activeRole === 'parent' ? 'Send Co-Parent Invitation' : 'Send Invitation'}
               variant="primary"
               onPress={() => void sendInvitation()}
-              disabled={!available || sending || loadingBookshelves || !!bookshelfError || bookshelves.length === 0}
+              disabled={!available || sending || loadingBookshelves || !!bookshelfError || selectableBookshelves.length === 0}
               busy={sending}
-              accessibilityHint="Send an email invitation to add Stories to the selected Bookshelves"
+              accessibilityHint="Send an email invitation to the selected Bookshelves"
               testID="send-reader-invitation"
             />
           </View>

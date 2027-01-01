@@ -62,4 +62,13 @@ Deno.test('A valid email invitation returns only validity and a bad token return
   }));
   assertEquals(failing.status, 503);
   assertEquals(await failing.json(), { valid: false, unavailable: true });
+
+  const coParent = await createReaderInvitationPreviewHandler(env, async () => Response.json([{
+    delivery_mode: 'link',
+    invited_role: 'parent',
+  }]))(new Request('https://edge.example.test/preview', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  }));
+  assertEquals(await coParent.json(), { valid: true, deliveryMode: 'link', invitedRole: 'parent' });
 });

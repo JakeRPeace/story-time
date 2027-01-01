@@ -10,7 +10,8 @@ import { ReadersUnavailableScreen } from '@/components/readers/readers-ui';
 import { isReaderListLoading, isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import type { ReadersAccess } from '@/components/readers/readers-ui';
 import { invalidateLibraryRemoteCache, storyRepository } from '@/data';
-import { readerInvitationRepository, type ReaderInvitation } from '@/data/reader-invitation-repository';
+import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
+import { readerInvitationRepository, type InvitedBookshelfRole, type ReaderInvitation } from '@/data/reader-invitation-repository';
 import { useAsyncLoad } from '@/hooks/use-async-load';
 import { shareBookshelfInviteLink } from '@/lib/share-bookshelf-invite-link';
 
@@ -52,7 +53,7 @@ export default function ReadersRoute() {
   const error = actionError ?? readersLoad.error;
   const [successMessage, setSuccessMessage] = useState<string>();
 
-  const [childContext, setChildContext] = useState<{ bookshelfId: string; viewerId: string; name?: string }>();
+  const [childContext, setChildContext] = useState<{ bookshelfId: string; viewerId: string; name?: string; ownerId?: string }>();
   const [ownerStoryCount, setOwnerStoryCount] = useState<{ bookshelfId: string; viewerId: string; count: number }>();
   const viewerId = viewer?.id;
   const viewerRole = viewer?.role;
@@ -61,10 +62,20 @@ export default function ReadersRoute() {
     if (!readersEnabled || !viewerId || viewerRole !== 'parent' || !bookshelfId) return;
     // Best-effort: the child's name personalizes copy; on failure the neutral wording stays.
     Promise.resolve(storyRepository.getBookshelf(bookshelfId, { id: viewerId, role: viewerRole }))
-      .then((shelf) => { if (!cancelled) setChildContext({ bookshelfId, viewerId, name: shelf?.childName }); })
+      .then((shelf) => { if (!cancelled) setChildContext({ bookshelfId, viewerId, name: shelf?.childName, ownerId: shelf?.ownerId }); })
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, [bookshelfId, viewerId, viewerRole, readersEnabled]);
+
+  const loadedChildContext = childContext?.bookshelfId === bookshelfId && childContext.viewerId === viewerId
+    ? childContext
+    : undefined;
+  const shelfCapabilities = resolveBookshelfCapabilities(
+    loadedChildContext ? { ownerId: loadedChildContext.ownerId, viewerRole } : undefined,
+    viewer,
+  );
+  const canManageCoParents = shelfCapabilities.canManageCoParents;
+  const isCoParentViewer = Boolean(loadedChildContext && loadedChildContext.ownerId && viewerId && loadedChildContext.ownerId !== viewerId);
 
   useEffect(() => {
     let cancelled = false;
@@ -122,14 +133,15 @@ export default function ReadersRoute() {
     }
   }
 
-  async function handleShareLink() {
+  async function handleShareLink(role?: InvitedBookshelfRole) {
     if (!available || access !== 'parent' || !bookshelfId || sharingLinkRef.current || actionBusyRef.current) return;
+    if (role === 'parent' && !canManageCoParents) return;
     sharingLinkRef.current = true;
     setSharingLink(true);
     setActionErrorState(undefined);
     setSuccessMessage(undefined);
     try {
-      const result = await shareBookshelfInviteLink(bookshelfId);
+      const result = await shareBookshelfInviteLink(bookshelfId, role === 'parent' ? { role: 'parent' } : undefined);
       await readersLoad.reload();
       if (result.error) setActionErrorState({ bookshelfId, message: result.error });
       else if (result.message) setSuccessMessage(result.message);
@@ -171,11 +183,13 @@ export default function ReadersRoute() {
     <>
       <Stack.Screen options={readersHeader} />
       <ReadersScreen
-        childName={viewerRole === 'parent' && childContext?.bookshelfId === bookshelfId && childContext.viewerId === viewerId ? childContext.name : undefined}
+        childName={viewerRole === 'parent' ? loadedChildContext?.name : undefined}
         access={access}
         available={available}
         readers={readers}
         ownerReader={ownerReader}
+        canManageCoParents={canManageCoParents}
+        isCoParentViewer={isCoParentViewer}
         onViewOwnerStories={() => viewerId && router.push({
           pathname: '/bookshelf/[id]',
           params: { id: bookshelfId, readerId: viewerId },
@@ -187,6 +201,7 @@ export default function ReadersRoute() {
         onBack={goBackToBookshelf}
         onInvite={() => router.push({ pathname: '/bookshelf/[id]/readers/invite', params: { id: bookshelfId } })}
         onShareLink={() => void handleShareLink()}
+        onShareCoParentLink={canManageCoParents ? () => void handleShareLink('parent') : undefined}
         sharingLink={sharingLink}
         onRetry={() => { setActionErrorState(undefined); void readersLoad.reload(); }}
         onCancel={(invitation) => void runAction(() => readerInvitationRepository.cancel(invitation.id))}

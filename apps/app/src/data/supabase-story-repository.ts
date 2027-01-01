@@ -381,10 +381,14 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       }
     }
 
-    const hasOwnedShelf = (shelvesResult.data ?? []).some((row) => row.owner_id === viewer.id);
+    const hasManagedShelf = (shelvesResult.data ?? []).some((row) =>
+      row.owner_id === viewer.id ||
+      membersResult.data?.some((member) =>
+        member.bookshelf_id === row.id && member.user_id === viewer.id && member.status === 'active' && member.role === 'parent')
+    );
     const ownedReaderCounts = new Map<string, number>();
     let hasOwnedReaderCountsRpc = false;
-    if (hasOwnedShelf && typeof client.rpc === 'function') {
+    if (hasManagedShelf && typeof client.rpc === 'function') {
       const countsResult = await client.rpc('list_owned_bookshelf_reader_counts');
       if (!countsResult.error && Array.isArray(countsResult.data)) {
         hasOwnedReaderCountsRpc = true;
@@ -420,7 +424,8 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       return {
         ...mapBookshelfRecord(row),
         recordable: row.owner_id === viewer.id || !!membersResult.data?.some((member) =>
-          member.bookshelf_id === row.id && member.user_id === viewer.id && member.status === 'active' && member.role === 'reader'),
+          member.bookshelf_id === row.id && member.user_id === viewer.id && member.status === 'active' &&
+          (member.role === 'reader' || member.role === 'parent')),
         viewerRole,
         storyCount: storyCounts.get(row.id) ?? 0,
         // Reader counts are per-shelf Parent affordances, not a collapsed global role.

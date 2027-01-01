@@ -57,6 +57,8 @@ type FakeOptions = {
   action: string;
   authStatus?: number;
   ownsBookshelf?: boolean;
+  coParentBookshelf?: boolean;
+  invitationRole?: 'reader' | 'parent';
   resendStatus?: number;
   resendStatuses?: number[];
   resendNetworkError?: boolean;
@@ -165,8 +167,13 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
       return jsonResponse(options.ownsBookshelf === false ? [] : [{ id: bookshelfId }]);
     }
 
+    if ((options.action === 'send' || options.action === 'create_link') && url.origin === targetSupabaseUrl && url.pathname === '/rest/v1/bookshelf_members' && method === 'GET') {
+      return jsonResponse(options.coParentBookshelf ? [{ bookshelf_id: bookshelfId }] : []);
+    }
+
     if (options.action === 'accept' && method === 'GET' && ['/rest/v1/reader_invitation_bookshelves', '/rest/v1/bookshelf_members', '/rest/v1/children'].includes(url.pathname)) {
       const table = url.pathname.split('/').pop();
+      const expectedRole = options.invitationRole ?? 'reader';
       if (options.lookupFailure === table) return jsonResponse({ message: 'Synthetic lookup failure' }, 500);
       if (table === 'reader_invitation_bookshelves') {
         assertEquals(url.searchParams.get('invitation_id'), `eq.${invitationId}`);
@@ -177,9 +184,9 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
       if (table === 'bookshelf_members') {
         assertEquals(url.searchParams.get('user_id'), `eq.${readerId}`);
         assertEquals(url.searchParams.get('status'), 'eq.active');
-        assertEquals(url.searchParams.get('role'), 'eq.reader');
+        assertEquals(url.searchParams.get('role'), `eq.${expectedRole}`);
         assertEquals(url.searchParams.get('bookshelf_id'), `in.(${(options.acceptedShelves ?? [bookshelfId]).join(',')})`);
-        return jsonResponse((options.memberShelves ?? options.acceptedShelves ?? [bookshelfId]).filter((id) => (options.acceptedShelves ?? [bookshelfId]).includes(id) && (options.memberRole ?? 'reader') === 'reader').map((id) => ({ bookshelf_id: id })));
+        return jsonResponse((options.memberShelves ?? options.acceptedShelves ?? [bookshelfId]).filter((id) => (options.acceptedShelves ?? [bookshelfId]).includes(id) && (options.memberRole ?? expectedRole) === expectedRole).map((id) => ({ bookshelf_id: id })));
       }
       return jsonResponse(options.childName === null ? null : { name: options.childName ?? ' Synthetic Child ' });
     }
@@ -288,6 +295,7 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
           created_by: parentId,
           email: options.invitationEmail !== undefined ? options.invitationEmail : inviteeEmail,
           delivery_mode: options.invitationDeliveryMode ?? 'email',
+          invited_role: options.invitationRole ?? 'reader',
           display_name: options.invitationDisplayName !== undefined ? options.invitationDisplayName : displayName,
           staged_send_count: stagedSendCount || null,
           ...snapshot,
@@ -300,6 +308,7 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
           id: invitationId,
           email: options.invitationEmail ?? inviteeEmail,
           delivery_mode: options.invitationDeliveryMode ?? 'email',
+          invited_role: options.invitationRole ?? 'reader',
           status: options.initialInvitationState?.status ?? 'pending',
           expires_at: invitationExpiry,
           token_hash: tokenHash,
@@ -1773,4 +1782,56 @@ Deno.test('Reader invitation decline returns INVITATION_UNAVAILABLE for malforme
     error: 'This invitation is no longer available.',
   });
   assertEquals(result.rpcCalls, []);
+});
+
+Deno.test('Owner can send and link Co-Parent invitations while Co-Parents can invite Readers only', async () => {
+  const ownerSend = await runHandler({
+    action: 'send', email: inviteeEmail, displayName, bookshelfIds: [bookshelfId], role: 'parent',
+  }, { action: 'send' }, { authorization: 'Bearer synthetic-user-jwt' });
+  assertEquals(ownerSend.status, 200);
+  const sendRpc = ownerSend.rpcCalls.find((call) => call.name === 'create_reader_invitation');
+  assert(sendRpc, 'Expected create_reader_invitation RPC');
+  assertEquals(sendRpc.args.target_invited_role, 'parent');
+  assertEquals(ownerSend.resendCalls[0]?.body.subject, 'You’re invited to co-parent in Storytime');
+
+  const ownerLink = await runHandler({
+    action: 'create_link', bookshelfId, role: 'parent',
+  }, { action: 'create_link' }, { authorization: 'Bearer synthetic-user-jwt', recipientAllowlist: null, resendConfigured: false });
+  assertEquals(ownerLink.status, 200);
+  const linkRpc = ownerLink.rpcCalls.find((call) => call.name === 'create_reader_link_invitation');
+  assert(linkRpc, 'Expected create_reader_link_invitation RPC');
+  assertEquals(linkRpc.args.target_invited_role, 'parent');
+
+  const coParentReaderSend = await runHandler({
+    action: 'send', email: inviteeEmail, bookshelfIds: [bookshelfId],
+  }, { action: 'send', ownsBookshelf: false, coParentBookshelf: true }, { authorization: 'Bearer synthetic-user-jwt' });
+  assertEquals(coParentReaderSend.status, 200);
+  assertEquals(coParentReaderSend.rpcCalls[0]?.args.target_invited_role, undefined);
+
+  const coParentReaderLink = await runHandler({
+    action: 'create_link', bookshelfId,
+  }, { action: 'create_link', ownsBookshelf: false, coParentBookshelf: true }, { authorization: 'Bearer synthetic-user-jwt', recipientAllowlist: null, resendConfigured: false });
+  assertEquals(coParentReaderLink.status, 200);
+
+  const coParentBlocked = await runHandler({
+    action: 'create_link', bookshelfId, role: 'parent',
+  }, { action: 'create_link', ownsBookshelf: false, coParentBookshelf: true }, { authorization: 'Bearer synthetic-user-jwt', recipientAllowlist: null, resendConfigured: false });
+  assertEquals(coParentBlocked.status, 403);
+  assertEquals(coParentBlocked.rpcCalls, []);
+});
+
+Deno.test('Accepting a Co-Parent invitation checks parent membership and returns invitedRole parent', async () => {
+  const token = 'c'.repeat(64);
+  const result = await runHandler({ action: 'accept', token }, {
+    action: 'accept',
+    invitationRole: 'parent',
+    childName: 'Synthetic Child',
+  }, { authorization: 'Bearer synthetic-user-jwt' });
+  assertEquals(result.status, 200);
+  assertEquals(parsedBody(result), {
+    ok: true,
+    bookshelfId,
+    childName: 'Synthetic Child',
+    invitedRole: 'parent',
+  });
 });

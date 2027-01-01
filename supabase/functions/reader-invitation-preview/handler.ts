@@ -50,7 +50,11 @@ export function createReaderInvitationPreviewHandler(env: PreviewEnv, fetcher: t
       if (error) return reply(503, { valid: false, unavailable: true });
       const row = Array.isArray(data) ? data[0] : undefined;
       if (!row || (row.delivery_mode !== 'link' && row.delivery_mode !== 'email')) return reply(200, { valid: false });
-      return reply(200, { valid: true, deliveryMode: row.delivery_mode });
+      return reply(200, {
+        valid: true,
+        deliveryMode: row.delivery_mode,
+        ...(row.invited_role === 'parent' ? { invitedRole: 'parent' } : {}),
+      });
     } catch {
       return reply(503, { valid: false, unavailable: true });
     }
